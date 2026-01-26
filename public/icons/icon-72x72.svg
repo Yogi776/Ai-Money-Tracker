@@ -1,0 +1,5 @@
+<svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="72" height="72" rx="13" fill="#10b981"/>
+  <circle cx="36" cy="29" r="13" fill="white"/>
+  <text x="36" y="61" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="10" font-weight="bold" fill="white">₹</text>
+</svg>

@@ -1,0 +1,931 @@
+// Prisma Schema for AI Money Tracker
+// Indian-first expense tracking with recurring bills, AI assistant, and audit trails
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum PaymentMode {
+  UPI
+  CASH
+  DEBIT_CARD
+  CREDIT_CARD
+  NET_BANKING
+  WALLET
+  BANK_TRANSFER
+  CHEQUE
+}
+
+enum RecurrenceType {
+  DAILY
+  WEEKLY
+  MONTHLY_DATE        // e.g., 5th of every month
+  MONTHLY_LAST_DAY    // Last day of month
+  EVERY_N_DAYS        // Every N days (e.g., 28 days for mobile recharge)
+  QUARTERLY
+  HALF_YEARLY
+  YEARLY
+}
+
+enum LineageSource {
+  MANUAL            // User created manually
+  AI_SUGGESTED      // AI suggested and user approved
+  SCHEDULE          // Auto-generated from recurring schedule
+  IMPORT            // Imported from CSV/bank statement
+  SYSTEM            // System generated (rollups, etc.)
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  AI_DRAFT_CREATED
+  AI_DRAFT_ACCEPTED
+  AI_DRAFT_REJECTED
+  SCHEDULE_TRIGGERED
+  IMPORT_COMPLETED
+  BUDGET_ALERT
+}
+
+enum BudgetAlertType {
+  WARNING_80    // 80% of budget used
+  EXCEEDED_100  // 100% exceeded
+  EXCEEDED_120  // 120% exceeded
+}
+
+enum ThemeTemplate {
+  CLASSIC_INDIAN    // Muted earthy tones
+  FESTIVE           // Warm saffron/gold
+  MINIMAL           // Clean minimal
+  DARK              // Dark mode
+}
+
+// ============================================================================
+// AUTH & SUBSCRIPTION ENUMS
+// ============================================================================
+
+enum UserStatus {
+  PENDING_VERIFICATION  // Account created but not verified
+  ACTIVE                // Fully verified and active
+  LOCKED                // Temporarily locked (too many failed attempts)
+  DISABLED              // Admin disabled or user requested deletion
+}
+
+enum OTPChannel {
+  EMAIL
+  SMS
+}
+
+enum OTPPurpose {
+  SIGNUP              // Initial signup verification
+  RESET_PASSWORD      // Password reset
+  SENSITIVE_ACTION    // Change password, export data, delete account
+  TWO_FACTOR          // Optional 2FA login
+}
+
+enum PlanType {
+  FREE
+  BASIC
+  PRO
+  FAMILY
+}
+
+enum BillingInterval {
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  TRIALING          // In trial period
+  ACTIVE            // Active paid subscription
+  PAST_DUE          // Payment failed, in grace period
+  CANCELLED         // Cancelled but still active until period end
+  EXPIRED           // Subscription ended
+  PAUSED            // Subscription paused
+}
+
+enum GatewayPaymentStatus {
+  PENDING
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum HouseholdRole {
+  OWNER             // Full access, can manage members
+  MEMBER            // Read + limited write access
+  READONLY          // Read-only access
+}
+
+// Workspace roles for fine-grained access control
+enum WorkspaceRole {
+  OWNER             // Full access, delete workspace, manage all members
+  ADMIN             // Manage data, invite/remove members (except owner)
+  MEMBER            // Add/edit own data, view all
+  VIEWER            // Read-only access
+}
+
+// Workspace invite status
+enum InviteStatus {
+  PENDING           // Invitation sent, awaiting response
+  ACCEPTED          // User accepted invitation
+  DECLINED          // User declined invitation
+  EXPIRED           // Invitation expired
+  CANCELLED         // Invitation cancelled by inviter
+}
+
+enum GovernanceEventType {
+  SIGNUP
+  OTP_VERIFY_SUCCESS
+  OTP_VERIFY_FAILURE
+  LOGIN_SUCCESS
+  LOGIN_FAILURE
+  PASSWORD_CHANGE
+  PASSWORD_RESET
+  ACCOUNT_LOCKED
+  ACCOUNT_UNLOCKED
+  DATA_EXPORT
+  ACCOUNT_DELETE
+  SUBSCRIPTION_CREATED
+  SUBSCRIPTION_UPGRADED
+  SUBSCRIPTION_DOWNGRADED
+  SUBSCRIPTION_CANCELLED
+  PAYMENT_SUCCESS
+  PAYMENT_FAILURE
+  PAYMENT_REFUNDED
+}
+
+// ============================================================================
+// USER & AUTH
+// ============================================================================
+
+model User {
+  id            String      @id @default(cuid())
+  name          String?
+  email         String      @unique
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  
+  // Username/Password Auth (new)
+  username      String?     @unique   // Unique username (letters, numbers, dot, underscore)
+  mobile        String?     @unique   // Indian mobile +91XXXXXXXXXX
+  passwordHash  String?               // Argon2id hashed password
+  
+  // Account Status (new)
+  status            UserStatus  @default(PENDING_VERIFICATION)
+  failedLoginCount  Int         @default(0)
+  lockedUntil       DateTime?
+  emailVerifiedAt   DateTime?
+  mobileVerifiedAt  DateTime?
+  
+  // Preferences
+  currency          String        @default("INR")
+  themeTemplate     ThemeTemplate @default(CLASSIC_INDIAN)
+  useFiscalYear     Boolean       @default(true) // Apr-Mar for India
+  locale            String        @default("en-IN")
+  
+  // Soft delete
+  deletedAt     DateTime?
+  
+  // Household/Workspace (legacy - kept for backward compatibility)
+  householdId   String?
+  householdRole HouseholdRole?
+  
+  // Active workspace for current session
+  activeWorkspaceId String?
+  
+  // Relations
+  accounts          Account[]
+  sessions          Session[]
+  expenses          Expense[]
+  categories        Category[]
+  merchants         Merchant[]
+  recurringSchedules RecurringSchedule[]
+  budgets           Budget[]
+  chatSessions      ChatSession[]
+  auditLogs         AuditLog[]
+  importBatches     ImportBatch[]
+  monthlyRollups    MonthlyRollup[]
+  
+  // New relations for auth & payments
+  otpTokens         OTPToken[]
+  subscriptions     Subscription[]
+  payments          Payment[]
+  featureUsage      FeatureUsage[]
+  governanceAuditLogs GovernanceAuditLog[]
+  household         Household?    @relation(fields: [householdId], references: [id])
+  
+  // Workspace relations
+  workspaceMemberships WorkspaceMember[]
+  sentInvites          WorkspaceInvite[] @relation("InviteSender")
+  activeWorkspace      Workspace?        @relation("ActiveWorkspace", fields: [activeWorkspaceId], references: [id])
+  
+  @@index([email])
+  @@index([username])
+  @@index([mobile])
+  @@index([deletedAt])
+  @@index([status])
+  @@index([householdId])
+  @@index([activeWorkspaceId])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ============================================================================
+// OTP & AUTHENTICATION
+// ============================================================================
+
+model OTPToken {
+  id          String      @id @default(cuid())
+  userId      String
+  
+  channel     OTPChannel  // EMAIL or SMS
+  purpose     OTPPurpose  // SIGNUP, RESET_PASSWORD, SENSITIVE_ACTION
+  
+  otpHash     String      // SHA-256 hash of OTP (never store plain OTP)
+  salt        String      // Salt used for hashing
+  
+  expiresAt   DateTime    // 5 minutes from creation
+  attempts    Int         @default(0)  // Max 5 attempts
+  consumedAt  DateTime?   // When OTP was successfully used
+  
+  // Request metadata for security
+  requestIp   String?
+  userAgent   String?
+  
+  createdAt   DateTime    @default(now())
+  
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, purpose])
+  @@index([expiresAt])
+}
+
+// ============================================================================
+// HOUSEHOLD / WORKSPACE (legacy - kept for backward compatibility)
+// ============================================================================
+
+model Household {
+  id          String    @id @default(cuid())
+  name        String
+  ownerId     String    // The user who created the household
+  
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  members     User[]
+  
+  @@index([ownerId])
+}
+
+// ============================================================================
+// WORKSPACES - Multi-user workspace support with data isolation
+// ============================================================================
+
+model Workspace {
+  id          String    @id @default(cuid())
+  name        String    // Workspace name (3-30 chars)
+  description String?
+  
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime? // Soft delete
+  
+  // Relations
+  members           WorkspaceMember[]
+  invites           WorkspaceInvite[]
+  expenses          Expense[]
+  recurringSchedules RecurringSchedule[]
+  budgets           Budget[]
+  featureUsage      FeatureUsage[]
+  
+  // Users who have this as active workspace
+  activeUsers       User[] @relation("ActiveWorkspace")
+  
+  @@index([deletedAt])
+  @@index([createdAt])
+}
+
+model WorkspaceMember {
+  id          String        @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        WorkspaceRole @default(MEMBER)
+  
+  // Tracking
+  invitedById String?       // Who invited this member (null for owner)
+  invitedAt   DateTime?     // When invitation was sent
+  joinedAt    DateTime      @default(now()) // When they joined
+  
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([workspaceId, userId])
+  @@index([userId])
+  @@index([workspaceId, role])
+}
+
+model WorkspaceInvite {
+  id          String        @id @default(cuid())
+  workspaceId String
+  
+  // Invite can be by email (for new users) or userId (for existing users)
+  email       String        // Email to invite
+  role        WorkspaceRole @default(MEMBER)
+  
+  // Status
+  status      InviteStatus  @default(PENDING)
+  
+  // Tracking
+  invitedById String        // Who sent the invitation
+  token       String        @unique // Unique token for accepting invite
+  expiresAt   DateTime      // Invitation expiry (7 days default)
+  
+  // Response tracking
+  respondedAt DateTime?     // When user responded
+  
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  invitedBy   User          @relation("InviteSender", fields: [invitedById], references: [id], onDelete: Cascade)
+  
+  @@unique([workspaceId, email])
+  @@index([email])
+  @@index([token])
+  @@index([status])
+  @@index([expiresAt])
+}
+
+// ============================================================================
+// PLANS & SUBSCRIPTIONS
+// ============================================================================
+
+model Plan {
+  id              String          @id @default(cuid())
+  
+  name            String          @unique   // FREE, BASIC, PRO, FAMILY
+  displayName     String                    // "Basic Plan", "Pro Plan"
+  description     String?
+  
+  type            PlanType        @default(FREE)
+  
+  // Pricing (in paise for INR - Rs 99 = 9900 paise)
+  priceMonthly    Int             @default(0)  // Monthly price in paise
+  priceQuarterly  Int?                         // Quarterly price (discount)
+  priceYearly     Int?                         // Yearly price (bigger discount)
+  
+  // Feature limits - JSON structure:
+  // maxExpensesPerMonth: number (-1 for unlimited)
+  // maxSchedules: number (-1 for unlimited)
+  // aiMessagesPerMonth: number (-1 for unlimited)
+  // exportCsv, exportPdf, advancedAnalytics, budgetAlerts: boolean
+  // templates: string array
+  // multiUser, prioritySupport: boolean
+  features        Json
+  
+  isActive        Boolean         @default(true)
+  sortOrder       Int             @default(0)
+  
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  subscriptions   Subscription[]
+  
+  @@index([type])
+  @@index([isActive])
+}
+
+model Subscription {
+  id                    String              @id @default(cuid())
+  userId                String
+  planId                String
+  
+  status                SubscriptionStatus  @default(TRIALING)
+  billingInterval       BillingInterval     @default(MONTHLY)
+  
+  // Dates
+  startedAt             DateTime            @default(now())
+  currentPeriodStart    DateTime
+  currentPeriodEnd      DateTime
+  trialEndsAt           DateTime?
+  cancelledAt           DateTime?
+  endedAt               DateTime?
+  
+  // Gateway info (Razorpay)
+  gateway               String              @default("RAZORPAY")
+  gatewayCustomerId     String?             // Razorpay customer ID
+  gatewaySubscriptionId String?             // Razorpay subscription ID
+  
+  // Last payment info
+  lastPaymentStatus     GatewayPaymentStatus?
+  lastPaymentAt         DateTime?
+  lastPaymentAmount     Int?                // in paise
+  
+  // Grace period for failed payments
+  gracePeriodEndsAt     DateTime?
+  
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  
+  user                  User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan                  Plan                @relation(fields: [planId], references: [id])
+  payments              Payment[]
+  
+  @@index([userId])
+  @@index([status])
+  @@index([gatewaySubscriptionId])
+  @@index([currentPeriodEnd])
+}
+
+model Payment {
+  id                    String                @id @default(cuid())
+  userId                String
+  subscriptionId        String?
+  
+  // Amount (in paise)
+  amount                Int
+  currency              String                @default("INR")
+  
+  status                GatewayPaymentStatus  @default(PENDING)
+  
+  // Gateway info
+  gateway               String                @default("RAZORPAY")
+  gatewayPaymentId      String?               // Razorpay payment ID
+  gatewayOrderId        String?               // Razorpay order ID
+  gatewaySignature      String?               // For verification
+  
+  // Refund info
+  refundedAmount        Int?
+  refundedAt            DateTime?
+  refundReason          String?
+  
+  // Metadata
+  metadata              Json?                 // Additional info from gateway
+  failureReason         String?
+  
+  // Idempotency
+  idempotencyKey        String?               @unique
+  
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+  
+  user                  User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription          Subscription?         @relation(fields: [subscriptionId], references: [id])
+  
+  @@index([userId])
+  @@index([subscriptionId])
+  @@index([gatewayPaymentId])
+  @@index([gatewayOrderId])
+  @@index([status])
+}
+
+// ============================================================================
+// FEATURE USAGE TRACKING
+// ============================================================================
+
+model FeatureUsage {
+  id              String    @id @default(cuid())
+  userId          String
+  workspaceId     String    // Workspace isolation for usage tracking
+  
+  // Month key for tracking (YYYY-MM format)
+  monthKey        String    // e.g., "2026-01"
+  
+  // Usage counters
+  aiMessagesUsed  Int       @default(0)
+  expensesCreated Int       @default(0)
+  schedulesActive Int       @default(0)
+  exportsCount    Int       @default(0)
+  
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  
+  @@unique([workspaceId, monthKey])
+  @@index([userId, monthKey])
+  @@index([workspaceId, monthKey])
+}
+
+// ============================================================================
+// GOVERNANCE AUDIT LOG
+// ============================================================================
+
+model GovernanceAuditLog {
+  id          String                @id @default(cuid())
+  userId      String?               // Can be null for anonymous events (failed signup)
+  
+  eventType   GovernanceEventType
+  
+  // Event details
+  metadata    Json?                 // Additional context
+  
+  // Request info
+  ipAddress   String?
+  userAgent   String?
+  
+  // Result
+  success     Boolean               @default(true)
+  errorMessage String?
+  
+  createdAt   DateTime              @default(now())
+  
+  user        User?                 @relation(fields: [userId], references: [id], onDelete: SetNull)
+  
+  @@index([userId, createdAt])
+  @@index([eventType])
+  @@index([createdAt])
+}
+
+// ============================================================================
+// EXPENSES
+// ============================================================================
+
+model Category {
+  id          String    @id @default(cuid())
+  userId      String?   // null = system default category
+  name        String
+  nameHindi   String?   // Hindi label for i18n
+  icon        String?   // Lucide icon name
+  color       String?   // Hex color
+  isSystem    Boolean   @default(false)
+  parentId    String?   // For subcategories
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  user        User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent      Category? @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children    Category[] @relation("CategoryHierarchy")
+  expenses    Expense[]
+  budgets     Budget[]
+  recurringSchedules RecurringSchedule[]
+  
+  @@unique([userId, name])
+  @@index([userId])
+  @@index([isSystem])
+}
+
+model Merchant {
+  id          String    @id @default(cuid())
+  userId      String?   // null = system default merchant
+  name        String
+  category    String?   // Suggested category
+  isSystem    Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  user        User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expenses    Expense[]
+  
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model Expense {
+  id              String        @id @default(cuid())
+  userId          String
+  workspaceId     String        // Workspace isolation
+  
+  // Core fields
+  amount          Decimal       @db.Decimal(12, 2)
+  currency        String        @default("INR")
+  date            DateTime      @db.Date
+  time            DateTime?     @db.Time(6)
+  categoryId      String?
+  merchantId      String?
+  merchantName    String?       // Denormalized for quick display
+  description     String?
+  notes           String?       @db.Text
+  
+  // Payment
+  paymentMode     PaymentMode   @default(UPI)
+  
+  // Metadata
+  tags            String[]      @default([])
+  location        String?
+  receiptUrl      String?
+  
+  // For refunds/credits
+  isRefund        Boolean       @default(false)
+  refundOfId      String?       // References original expense
+  
+  // Split transactions
+  isSplit         Boolean       @default(false)
+  splitGroupId    String?       // Groups split parts together
+  
+  // Lineage & Audit
+  lineageSource   LineageSource @default(MANUAL)
+  scheduleId      String?       // If from recurring schedule
+  chatMessageId   String?       // If from AI suggestion
+  importBatchId   String?       // If from import
+  version         Int           @default(1)
+  
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  deletedAt       DateTime?     // Soft delete
+  
+  // Relations
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  category        Category?     @relation(fields: [categoryId], references: [id])
+  merchant        Merchant?     @relation(fields: [merchantId], references: [id])
+  schedule        RecurringSchedule? @relation(fields: [scheduleId], references: [id])
+  chatMessage     ChatMessage?  @relation(fields: [chatMessageId], references: [id])
+  importBatch     ImportBatch?  @relation(fields: [importBatchId], references: [id])
+  refundOf        Expense?      @relation("RefundRelation", fields: [refundOfId], references: [id])
+  refunds         Expense[]     @relation("RefundRelation")
+  
+  @@index([workspaceId, date])
+  @@index([workspaceId, categoryId])
+  @@index([workspaceId, merchantId])
+  @@index([workspaceId, paymentMode])
+  @@index([workspaceId, deletedAt])
+  @@index([workspaceId, deletedAt, date])
+  @@index([workspaceId, userId])
+  @@index([userId, date])
+  @@index([userId, categoryId])
+  @@index([userId, deletedAt])
+  @@index([scheduleId])
+  @@index([splitGroupId])
+  @@index([date])
+}
+
+// ============================================================================
+// RECURRING SCHEDULES
+// ============================================================================
+
+model RecurringSchedule {
+  id              String          @id @default(cuid())
+  userId          String
+  workspaceId     String          // Workspace isolation
+  
+  // Schedule info
+  name            String          // e.g., "Home Loan EMI", "Netflix"
+  description     String?
+  
+  // Amount (can be fixed or estimated)
+  amount          Decimal         @db.Decimal(12, 2)
+  isEstimate      Boolean         @default(false) // For variable bills like electricity
+  minAmount       Decimal?        @db.Decimal(12, 2)
+  maxAmount       Decimal?        @db.Decimal(12, 2)
+  
+  categoryId      String?
+  merchantName    String?
+  paymentMode     PaymentMode     @default(UPI)
+  
+  // Recurrence rules
+  recurrenceType  RecurrenceType
+  dayOfMonth      Int?            // 1-31 for MONTHLY_DATE
+  intervalDays    Int?            // For EVERY_N_DAYS
+  
+  // Date range
+  startDate       DateTime        @db.Date
+  endDate         DateTime?       @db.Date  // null = indefinite
+  
+  // Deduplication
+  autoSkipIfManual Boolean        @default(true) // Skip if user already recorded
+  dedupeWindowDays Int            @default(3)    // Days before/after to check
+  
+  // Status
+  isActive        Boolean         @default(true)
+  lastRunDate     DateTime?       @db.Date
+  nextRunDate     DateTime?       @db.Date
+  
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  // Relations
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace       Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  category        Category?       @relation(fields: [categoryId], references: [id])
+  expenses        Expense[]       // Generated expenses
+  
+  @@index([workspaceId, isActive])
+  @@index([workspaceId, isActive, nextRunDate])
+  @@index([workspaceId, userId])
+  @@index([userId, isActive])
+  @@index([nextRunDate])
+}
+
+// ============================================================================
+// BUDGETS
+// ============================================================================
+
+model Budget {
+  id              String          @id @default(cuid())
+  userId          String
+  workspaceId     String          // Workspace isolation
+  
+  // Period
+  year            Int
+  month           Int             // 1-12, 0 for yearly budget
+  
+  // Budget amounts
+  totalBudget     Decimal?        @db.Decimal(12, 2) // Overall monthly budget
+  categoryId      String?         // If category-specific budget
+  categoryBudget  Decimal?        @db.Decimal(12, 2)
+  
+  // Alerts
+  alertAt80       Boolean         @default(true)
+  alertAt100      Boolean         @default(true)
+  lastAlertType   BudgetAlertType?
+  lastAlertAt     DateTime?
+  
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  // Relations
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace       Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  category        Category?       @relation(fields: [categoryId], references: [id])
+  
+  @@unique([workspaceId, year, month, categoryId])
+  @@index([workspaceId, year, month])
+  @@index([userId, year, month])
+}
+
+// ============================================================================
+// AI CHAT
+// ============================================================================
+
+model ChatSession {
+  id              String        @id @default(cuid())
+  userId          String
+  title           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages        ChatMessage[]
+  
+  @@index([userId, createdAt])
+}
+
+model ChatMessage {
+  id              String        @id @default(cuid())
+  sessionId       String
+  
+  role            String        // "user", "assistant", "system", "tool"
+  content         String        @db.Text
+  
+  // Tool calling
+  toolCalls       Json?         // Array of tool calls made
+  toolResults     Json?         // Results from tool calls
+  
+  // For tracking AI suggestions
+  hasDraft        Boolean       @default(false)
+  draftAccepted   Boolean?
+  
+  // Metadata
+  tokensUsed      Int?
+  modelUsed       String?
+  
+  createdAt       DateTime      @default(now())
+  
+  session         ChatSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  expenses        Expense[]     // Expenses created from this message
+  
+  @@index([sessionId, createdAt])
+}
+
+// ============================================================================
+// AUDIT & LINEAGE
+// ============================================================================
+
+model AuditLog {
+  id              String        @id @default(cuid())
+  userId          String
+  
+  action          AuditAction
+  entityType      String        // "Expense", "Budget", "Schedule", etc.
+  entityId        String
+  
+  // Change details
+  previousData    Json?
+  newData         Json?
+  metadata        Json?         // Additional context
+  
+  // Source tracking
+  source          LineageSource @default(MANUAL)
+  ipAddress       String?
+  userAgent       String?
+  
+  createdAt       DateTime      @default(now())
+  
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, createdAt])
+  @@index([entityType, entityId])
+  @@index([action])
+}
+
+model ImportBatch {
+  id              String        @id @default(cuid())
+  userId          String
+  
+  fileName        String
+  fileType        String        // "csv", "pdf", etc.
+  recordCount     Int
+  successCount    Int           @default(0)
+  errorCount      Int           @default(0)
+  errors          Json?         // Array of error details
+  
+  status          String        @default("pending") // pending, processing, completed, failed
+  
+  createdAt       DateTime      @default(now())
+  completedAt     DateTime?
+  
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expenses        Expense[]
+  
+  @@index([userId, createdAt])
+}
+
+// ============================================================================
+// AGGREGATIONS
+// ============================================================================
+
+model MonthlyRollup {
+  id              String        @id @default(cuid())
+  userId          String
+  
+  year            Int
+  month           Int           // 1-12
+  
+  // Aggregated data
+  totalSpend      Decimal       @db.Decimal(12, 2)
+  categoryBreakdown Json        // { categoryId: amount }
+  paymentModeBreakdown Json     // { mode: amount }
+  merchantBreakdown Json        // { merchant: amount }
+  dailySpend      Json          // { day: amount }
+  
+  // Stats
+  transactionCount Int
+  avgTransactionAmount Decimal  @db.Decimal(12, 2)
+  recurringTotal  Decimal       @db.Decimal(12, 2)
+  nonRecurringTotal Decimal     @db.Decimal(12, 2)
+  
+  // Computed at
+  computedAt      DateTime      @default(now())
+  
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, year, month])
+  @@index([userId, year])
+}
