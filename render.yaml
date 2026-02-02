@@ -3,12 +3,12 @@ databases: []
 services:
   - type: web
     name: ai-money-tracker-api
-    runtime: node
+    env: node
     region: oregon
     plan: free
     rootDir: backend
     buildCommand: npm ci && npx prisma generate && npm run build
-    startCommand: npx prisma migrate deploy && npm run start
+    startCommand: npm run start
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
