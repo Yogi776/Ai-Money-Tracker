@@ -1239,15 +1239,20 @@ export default function AssistantPage() {
     },
   });
 
+  // Track which conversation the pending request belongs to
+  const pendingRequestConversationRef = useRef<string | null>(null);
+
   const sendMessageMutation = useMutation({
-    mutationFn: (text: string) => {
+    mutationFn: ({ text, conversationId }: { text: string; conversationId: string }) => {
       abortControllerRef.current = new AbortController();
       setIsGenerating(true);
       setWasStopped(false);
       setErrorMessage(null);
       setProcessingStartTime(Date.now());
       // Lock UI to this conversation during processing
-      setPendingConversationId(activeConversation);
+      setPendingConversationId(conversationId);
+      // Store which conversation this request is for
+      pendingRequestConversationRef.current = conversationId;
       
       // Create a promise with timeout handling (60s for faster feedback)
       const timeoutMs = 60000; // 1 minute max timeout  
@@ -1255,31 +1260,40 @@ export default function AssistantPage() {
         setTimeout(() => reject(new Error('Request timed out. Try a simpler question or switch to a faster model.')), timeoutMs);
       });
       
-      const apiPromise = api.sendMessage(activeConversation!, text, selectedModel, abortControllerRef.current.signal);
+      const apiPromise = api.sendMessage(conversationId, text, selectedModel, abortControllerRef.current.signal);
       
       return Promise.race([apiPromise, timeoutPromise]);
     },
-    onSuccess: (response) => {
+    onSuccess: (response, variables) => {
+      const targetConversationId = variables.conversationId;
       setLastResponse(response);
       setIsGenerating(false);
       setProcessingStartTime(null);
       setPendingConversationId(null); // Release lock
+      pendingRequestConversationRef.current = null;
       setErrorMessage(null);
       setRetryCount(0);
       setLastFailedMessage(null);
       abortControllerRef.current = null;
-      queryClient.invalidateQueries({ queryKey: ['messages', activeConversation] });
+      // Use the captured conversationId, not activeConversation
+      queryClient.invalidateQueries({ queryKey: ['messages', targetConversationId] });
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      // If user switched away, switch back to the conversation that got the response
+      if (activeConversation !== targetConversationId) {
+        setActiveConversation(targetConversationId);
+      }
     },
-    onError: (error: Error, variables: string) => {
+    onError: (error: Error, variables) => {
+      const targetConversationId = variables.conversationId;
       setIsGenerating(false);
       setProcessingStartTime(null);
       setPendingConversationId(null); // Release lock on error
+      pendingRequestConversationRef.current = null;
       abortControllerRef.current = null;
       
       if (error.name === 'AbortError' || error.message.includes('aborted')) {
         setWasStopped(true);
-        queryClient.invalidateQueries({ queryKey: ['messages', activeConversation] });
+        queryClient.invalidateQueries({ queryKey: ['messages', targetConversationId] });
         queryClient.invalidateQueries({ queryKey: ['conversations'] }); // Update sidebar after stop
         return;
       }
@@ -1293,7 +1307,7 @@ export default function AssistantPage() {
       }
       
       // Store failed message for retry
-      setLastFailedMessage(variables);
+      setLastFailedMessage(variables.text);
       
       // Set user-friendly error messages
       if (error.message.includes('timed out')) {
@@ -1322,12 +1336,12 @@ export default function AssistantPage() {
 
   // Manual retry function
   const handleRetry = useCallback(() => {
-    if (lastFailedMessage) {
+    if (lastFailedMessage && activeConversation) {
       setErrorMessage(null);
       setRetryCount(prev => prev + 1);
-      sendMessageMutation.mutate(lastFailedMessage);
+      sendMessageMutation.mutate({ text: lastFailedMessage, conversationId: activeConversation });
     }
-  }, [lastFailedMessage, sendMessageMutation]);
+  }, [lastFailedMessage, activeConversation, sendMessageMutation]);
 
   // Auto-resize textarea
   useEffect(() => {
@@ -1362,17 +1376,18 @@ export default function AssistantPage() {
         const savedInput = input;
         setInput('');
         const result = await api.createConversation();
-        setActiveConversation(result.conversation.id);
+        const newConversationId = result.conversation.id;
+        setActiveConversation(newConversationId);
         // DON'T invalidate conversations here - wait until response is complete
         // This prevents sidebar from showing "New conversation" during processing
         // Add optimistic message for the new conversation
-        queryClient.setQueryData(['messages', result.conversation.id], {
+        queryClient.setQueryData(['messages', newConversationId], {
           messages: [
             { id: 'temp-' + Date.now(), role: 'user', content: savedInput, createdAt: new Date().toISOString() },
           ],
         });
         setLastResponse(null);
-        sendMessageMutation.mutate(savedInput);
+        sendMessageMutation.mutate({ text: savedInput, conversationId: newConversationId });
         return;
       } catch (error) {
         console.error('Failed to create conversation:', error);
@@ -1387,16 +1402,17 @@ export default function AssistantPage() {
         const savedInput = input;
         setInput('');
         const result = await api.createConversation();
-        setActiveConversation(result.conversation.id);
+        const newConversationId = result.conversation.id;
+        setActiveConversation(newConversationId);
         // DON'T invalidate conversations here - wait until response is complete
         // Add optimistic message for the new conversation
-        queryClient.setQueryData(['messages', result.conversation.id], {
+        queryClient.setQueryData(['messages', newConversationId], {
           messages: [
             { id: 'temp-' + Date.now(), role: 'user', content: savedInput, createdAt: new Date().toISOString() },
           ],
         });
         setLastResponse(null);
-        sendMessageMutation.mutate(savedInput);
+        sendMessageMutation.mutate({ text: savedInput, conversationId: newConversationId });
         return;
       } catch (error) {
         console.error('Failed to create conversation:', error);
@@ -1404,16 +1420,20 @@ export default function AssistantPage() {
       }
     }
 
-    queryClient.setQueryData(['messages', activeConversation], (old: { messages: Message[] } | undefined) => ({
+    // Capture the current conversation ID before any state changes
+    const currentConversationId = activeConversation;
+    const savedInput = input;
+    setInput('');
+    
+    queryClient.setQueryData(['messages', currentConversationId], (old: { messages: Message[] } | undefined) => ({
       messages: [
         ...(old?.messages || []),
-        { id: 'temp-' + Date.now(), role: 'user', content: input, createdAt: new Date().toISOString() },
+        { id: 'temp-' + Date.now(), role: 'user', content: savedInput, createdAt: new Date().toISOString() },
       ],
     }));
 
     setLastResponse(null);
-    sendMessageMutation.mutate(input);
-    setInput('');
+    sendMessageMutation.mutate({ text: savedInput, conversationId: currentConversationId });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -1532,30 +1552,35 @@ export default function AssistantPage() {
               </div>
             ) : (
               conversationsData?.conversations?.map((conv: Conversation) => {
-                const isProcessing = !!(pendingConversationId || isGenerating);
+                const isProcessingThisConv = pendingConversationId === conv.id;
+                const isAnyProcessing = !!pendingConversationId;
                 const isActive = activeConversation === conv.id;
                 return (
                   <button
                     key={conv.id}
                     onClick={() => {
-                      if (isProcessing) return;
+                      // Block switching away from processing conversation
+                      if (isAnyProcessing) return;
                       setActiveConversation(conv.id);
+                      setLastResponse(null); // Clear response when switching
                     }}
-                    disabled={isProcessing && !isActive}
+                    disabled={isAnyProcessing && !isActive}
                     className={`w-full group flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left ${
-                      isActive
+                      isProcessingThisConv
+                        ? 'bg-amber-100 dark:bg-amber-900/30 border border-amber-300 dark:border-amber-700'
+                        : isActive
                         ? 'bg-emerald-100 dark:bg-emerald-900/30 border border-emerald-300 dark:border-emerald-700'
-                        : isProcessing 
+                        : isAnyProcessing 
                           ? 'opacity-40 cursor-not-allowed pointer-events-none' 
                           : 'hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
-                    <MessageSquare className={`h-4 w-4 flex-shrink-0 ${isActive ? 'text-emerald-600' : 'opacity-60'}`} />
+                    <MessageSquare className={`h-4 w-4 flex-shrink-0 ${isActive || isProcessingThisConv ? 'text-emerald-600' : 'opacity-60'}`} />
                     <span className={`flex-1 truncate text-sm ${isActive ? 'font-medium text-emerald-700 dark:text-emerald-300' : ''}`}>
                       {conv.title || 'New conversation'}
                     </span>
-                    {isActive && isProcessing && (
-                      <div className="animate-spin h-3 w-3 border-2 border-emerald-500 border-t-transparent rounded-full" />
+                    {isProcessingThisConv && (
+                      <div className="animate-spin h-3 w-3 border-2 border-amber-500 border-t-transparent rounded-full" />
                     )}
                   </button>
                 );
