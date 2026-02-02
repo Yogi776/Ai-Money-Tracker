@@ -2,27 +2,32 @@
 set -e
 
 echo "🚀 Starting AI Money Tracker Backend..."
+echo "📡 Database URL: ${DATABASE_URL:0:50}..." # Show first 50 chars for debugging
 
-# Check if using external database (Neon.tech, Supabase, etc.)
-# External databases don't need pg_isready check
-if echo "$DATABASE_URL" | grep -qE "(neon\.tech|supabase|render\.com|railway\.app)"; then
-  echo "📡 Using external database, skipping local PostgreSQL check..."
+# For production deployments (Render, Railway, etc.), skip PostgreSQL wait
+# The database is external (Neon.tech, Supabase) and always available
+if [ "$NODE_ENV" = "production" ]; then
+  echo "🌐 Production mode - using external database, skipping local PostgreSQL check"
 else
-  # Wait for local PostgreSQL to be ready (Docker Compose only)
-  echo "⏳ Waiting for PostgreSQL to be ready..."
-  until pg_isready -h ${DB_HOST:-postgres} -p ${DB_PORT:-5432} -U ${DB_USER:-moneytracker} > /dev/null 2>&1; do
-    echo "  PostgreSQL is unavailable - sleeping"
-    sleep 2
-  done
-  echo "✅ PostgreSQL is ready!"
+  # Development mode with local Docker PostgreSQL
+  if [ -n "$DB_HOST" ]; then
+    echo "⏳ Waiting for local PostgreSQL to be ready..."
+    until pg_isready -h ${DB_HOST:-postgres} -p ${DB_PORT:-5432} -U ${DB_USER:-moneytracker} > /dev/null 2>&1; do
+      echo "  PostgreSQL is unavailable - sleeping"
+      sleep 2
+    done
+    echo "✅ PostgreSQL is ready!"
+  else
+    echo "📡 No DB_HOST set - assuming external database"
+  fi
 fi
 
-# Run Prisma migrations (works with any database)
+# Run Prisma migrations
 echo "🔄 Running database migrations..."
-npx prisma migrate deploy || echo "⚠️  Migrations skipped (may need manual migration)"
+npx prisma migrate deploy 2>&1 || echo "⚠️  Migrations skipped or already applied"
 echo "✅ Migrations step completed!"
 
-# Generate Prisma client (ensure it's up to date)
+# Generate Prisma client
 echo "📦 Ensuring Prisma client is ready..."
 npx prisma generate
 echo "✅ Prisma client generated!"

@@ -52,7 +52,7 @@ EXPOSE 4000
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["node", "dist/index.js"]
 
-# Development stage
+# Development stage (updated: 2026-02-02)
 FROM node:20-alpine AS development
 
 WORKDIR /app
