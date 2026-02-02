@@ -44,11 +44,12 @@ export function verifyToken(token: string): JwtPayload {
 // Set auth cookie
 export function setAuthCookie(res: Response, token: string): void {
   const maxAge = parseExpiry(env.JWT_EXPIRES_IN);
+  const isProduction = env.NODE_ENV === 'production';
   
   res.cookie(AUTH_COOKIE_NAME, token, {
     httpOnly: true,
-    secure: env.NODE_ENV === 'production',
-    sameSite: 'strict',
+    secure: isProduction, // Required for sameSite: 'none'
+    sameSite: isProduction ? 'none' : 'lax', // 'none' for cross-origin in production
     maxAge,
     path: '/',
   });
@@ -56,10 +57,12 @@ export function setAuthCookie(res: Response, token: string): void {
 
 // Clear auth cookie
 export function clearAuthCookie(res: Response): void {
+  const isProduction = env.NODE_ENV === 'production';
+  
   res.clearCookie(AUTH_COOKIE_NAME, {
     httpOnly: true,
-    secure: env.NODE_ENV === 'production',
-    sameSite: 'strict',
+    secure: isProduction,
+    sameSite: isProduction ? 'none' : 'lax',
     path: '/',
   });
 }
