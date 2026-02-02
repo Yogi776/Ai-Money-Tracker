@@ -1720,7 +1720,7 @@ export default function AssistantPage() {
                       key={prompt.text}
                       onClick={() => {
                         if (pendingConversationId || isGenerating) return; // Block during processing
-                        if (!activeConversation) createConversationMutation.mutate();
+                        // Don't create conversation here - handleSend will do it when user presses Enter
                         handleSuggestion(prompt.text);
                       }}
                       disabled={!!pendingConversationId || isGenerating}
