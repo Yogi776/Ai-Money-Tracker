@@ -101,7 +101,8 @@ model Transaction {
   platform        String?         @map("platform")
   tags            String[]        @default([])
   searchTsv       Unsupported("tsvector")? @map("search_tsv")
-  embedding       Unsupported("vector(1536)")? @map("embedding")
+  // embedding field removed - requires pgvector extension
+  // embedding       Unsupported("vector(1536)")? @map("embedding")
   createdAt       DateTime        @default(now()) @map("created_at")
   updatedAt       DateTime        @updatedAt @map("updated_at")
 
