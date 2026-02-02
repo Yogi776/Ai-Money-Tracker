@@ -555,12 +555,12 @@ const getContextualSuggestions = (responseType: string, _data?: unknown): string
   }
 };
 
-// Model icons and colors
-const MODEL_CONFIG: Record<AIModel, { icon: typeof Brain; color: string; badge: string }> = {
-  'gpt-4-turbo-preview': { icon: Brain, color: 'text-purple-500', badge: 'Most Capable' },
-  'gpt-4o': { icon: Sparkles, color: 'text-blue-500', badge: 'Fast & Smart' },
-  'gpt-4o-mini': { icon: Zap, color: 'text-green-500', badge: 'Best Value' },
-  'gpt-3.5-turbo': { icon: Gauge, color: 'text-orange-500', badge: 'Fastest' },
+// Model icons and colors - ordered by speed
+const MODEL_CONFIG: Record<AIModel, { icon: typeof Brain; color: string; badge: string; speed: string }> = {
+  'gpt-4o-mini': { icon: Zap, color: 'text-green-500', badge: 'Recommended', speed: '~3-5s' },
+  'gpt-4o': { icon: Sparkles, color: 'text-blue-500', badge: 'Balanced', speed: '~5-10s' },
+  'gpt-4-turbo-preview': { icon: Brain, color: 'text-purple-500', badge: 'Most Capable', speed: '~10-20s' },
+  'gpt-3.5-turbo': { icon: Gauge, color: 'text-orange-500', badge: 'Legacy', speed: '~3-5s' },
 };
 
 // Structured data visualization interfaces
@@ -1137,7 +1137,7 @@ const GenericTableCard = memo(function GenericTableCard({ data }: { data: Assist
 export default function AssistantPage() {
   const [activeConversation, setActiveConversation] = useState<string | null>(null);
   const [input, setInput] = useState('');
-  const [selectedModel, setSelectedModel] = useState<AIModel>('gpt-4-turbo-preview');
+  const [selectedModel, setSelectedModel] = useState<AIModel>('gpt-4o-mini'); // Default to fastest model
   const [showModelSelector, setShowModelSelector] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [lastResponse, setLastResponse] = useState<AssistantResponse | null>(null);
@@ -1249,10 +1249,10 @@ export default function AssistantPage() {
       // Lock UI to this conversation during processing
       setPendingConversationId(activeConversation);
       
-      // Create a promise with timeout handling
-      const timeoutMs = 120000; // 2 minutes max timeout
+      // Create a promise with timeout handling (60s for faster feedback)
+      const timeoutMs = 60000; // 1 minute max timeout  
       const timeoutPromise = new Promise<never>((_, reject) => {
-        setTimeout(() => reject(new Error('Request timed out. The server is taking too long to respond.')), timeoutMs);
+        setTimeout(() => reject(new Error('Request timed out. Try a simpler question or switch to a faster model.')), timeoutMs);
       });
       
       const apiPromise = api.sendMessage(activeConversation!, text, selectedModel, abortControllerRef.current.signal);
@@ -1638,8 +1638,16 @@ export default function AssistantPage() {
                       >
                         <ModelIcon className={`h-4 w-4 ${config?.color}`} />
                         <div className="flex-1 text-left">
-                          <div className="text-sm font-medium">{model.name}</div>
-                          <div className="text-xs text-muted-foreground">{model.description}</div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-medium">{model.name}</span>
+                            {config?.badge === 'Recommended' && (
+                              <span className="text-[10px] px-1.5 py-0.5 bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300 rounded-full">Fast</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                            <span>{model.description}</span>
+                            {config?.speed && <span className="text-emerald-600">• {config.speed}</span>}
+                          </div>
                         </div>
                         {selectedModel === model.id && <Check className="h-4 w-4 text-emerald-500" />}
                       </button>
