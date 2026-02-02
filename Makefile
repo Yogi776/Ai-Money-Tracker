@@ -180,7 +180,7 @@ docker-up: ## Start Docker containers (PostgreSQL + Redis)
 	@echo "  PostgreSQL: localhost:5432"
 	@echo "  Redis: localhost:6379"
 
-docker-up-all: ## Start all Docker containers including backend
+docker-up-all: ## Start all Docker containers including backend (auto-setup)
 	$(call check_docker)
 	@echo "$(BLUE)Checking for port conflicts...$(NC)"
 	$(call kill_port,5432)
@@ -188,12 +188,45 @@ docker-up-all: ## Start all Docker containers including backend
 	$(call kill_port,4000)
 	@echo "$(BLUE)Stopping any existing containers...$(NC)"
 	@-cd infra && docker-compose down 2>/dev/null || true
-	@echo "$(BLUE)Starting all Docker containers...$(NC)"
+	@echo "$(BLUE)Starting all Docker containers (with auto-setup)...$(NC)"
 	@cd infra && docker-compose up -d
 	@echo "$(GREEN)✓ All Docker containers started$(NC)"
 	@echo "  PostgreSQL: localhost:5432"
 	@echo "  Redis: localhost:6379"
 	@echo "  Backend: localhost:4000"
+	@echo ""
+	@echo "$(YELLOW)Note: Backend auto-runs migrations and RLS setup on startup$(NC)"
+
+docker-up-seed: ## Start all Docker containers with database seeding
+	$(call check_docker)
+	@echo "$(BLUE)Checking for port conflicts...$(NC)"
+	$(call kill_port,5432)
+	$(call kill_port,6379)
+	$(call kill_port,4000)
+	@echo "$(BLUE)Stopping any existing containers...$(NC)"
+	@-cd infra && docker-compose down 2>/dev/null || true
+	@echo "$(BLUE)Starting all containers with database seeding...$(NC)"
+	@cd infra && SEED_DATABASE=true docker-compose up -d
+	@echo "$(GREEN)✓ All Docker containers started with seeding enabled$(NC)"
+	@echo "  PostgreSQL: localhost:5432"
+	@echo "  Redis: localhost:6379"
+	@echo "  Backend: localhost:4000"
+	@echo ""
+	@echo "$(YELLOW)Demo Account:$(NC)"
+	@echo "  Email: demo@moneytracker.com"
+	@echo "  Password: DemoPass123!"
+
+docker-build: ## Build Docker images
+	$(call check_docker)
+	@echo "$(BLUE)Building Docker images...$(NC)"
+	@cd infra && docker-compose build
+	@echo "$(GREEN)✓ Docker images built$(NC)"
+
+docker-rebuild: ## Rebuild Docker images without cache
+	$(call check_docker)
+	@echo "$(BLUE)Rebuilding Docker images (no cache)...$(NC)"
+	@cd infra && docker-compose build --no-cache
+	@echo "$(GREEN)✓ Docker images rebuilt$(NC)"
 
 docker-down: ## Stop Docker containers
 	@echo "$(YELLOW)Stopping Docker containers...$(NC)"

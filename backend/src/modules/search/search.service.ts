@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { SearchQuery, SearchResult, SearchResponse, CreateSavedSearch, SavedSearchResponse } from './search.schema.js';
+import { logger } from '../../utils/logger.js';
 
 interface SearchFilters {
   type?: 'expense' | 'income';
@@ -18,8 +19,26 @@ interface SearchFilters {
   limit: number;
 }
 
+// Result from full-text search raw query
+interface RawSearchResult {
+  id: string;
+  type: 'expense' | 'income';
+  amount: number;
+  currency: string;
+  occurred_at: Date;
+  category_id: string;
+  category_name: string;
+  merchant: string | null;
+  notes: string | null;
+  tags: string[];
+  payment_method: string | null;
+  platform: string | null;
+  transaction_mode: 'online' | 'offline' | null;
+  rank: number;
+}
+
 export class SearchService {
-  // Unified search
+  // Unified search with optimized pagination
   async search(userId: string, query: SearchQuery): Promise<SearchResponse> {
     const { 
       query: searchTerm, 
@@ -56,31 +75,146 @@ export class SearchService {
     };
 
     let results: SearchResult[] = [];
+    let total = 0;
 
     switch (mode) {
       case 'keyword':
-        results = await this.keywordSearch(userId, searchTerm, filters);
+        // Try full-text search first if searchTsv is available
+        const ftsResult = await this.fullTextSearch(userId, searchTerm, filters);
+        if (ftsResult.used) {
+          results = ftsResult.results;
+          total = ftsResult.total;
+        } else {
+          // Fallback to ILIKE search
+          const keywordResult = await this.keywordSearchWithCount(userId, searchTerm, filters);
+          results = keywordResult.results;
+          total = keywordResult.total;
+        }
         break;
       case 'semantic':
         // Semantic search requires embeddings - fallback to keyword for now
-        results = await this.keywordSearch(userId, searchTerm, filters);
+        const semanticResult = await this.keywordSearchWithCount(userId, searchTerm, filters);
+        results = semanticResult.results;
+        total = semanticResult.total;
         break;
       case 'hybrid':
-        results = await this.hybridSearch(userId, searchTerm, filters);
+        const hybridResult = await this.hybridSearchWithCount(userId, searchTerm, filters);
+        results = hybridResult.results;
+        total = hybridResult.total;
         break;
     }
 
-    // Apply sorting based on sortBy
+    // Apply sorting based on sortBy (only if not relevance - relevance is already sorted)
     if (filters.sortBy !== 'relevance') {
       results = this.sortResults(results, filters.sortBy, filters.sortOrder);
     }
 
     return {
       results,
-      total: results.length,
+      total,
       query: searchTerm,
       mode,
     };
+  }
+
+  // Full-text search using PostgreSQL tsvector (O(log N) with GIN index)
+  private async fullTextSearch(
+    userId: string,
+    searchTerm: string,
+    filters: SearchFilters
+  ): Promise<{ results: SearchResult[]; total: number; used: boolean }> {
+    // Skip full-text search for wildcard searches
+    if (searchTerm === '*' || !searchTerm.trim()) {
+      return { results: [], total: 0, used: false };
+    }
+
+    try {
+      const { 
+        type, 
+        categoryId, 
+        minAmount, 
+        maxAmount, 
+        from, 
+        to, 
+        page, 
+        limit 
+      } = filters;
+      const offset = (page - 1) * limit;
+
+      // Build WHERE conditions
+      const conditions: string[] = [`t.user_id = '${userId}'::uuid`];
+      conditions.push(`t.search_tsv IS NOT NULL`);
+      conditions.push(`t.search_tsv @@ plainto_tsquery('english', '${searchTerm.replace(/'/g, "''")}')`);
+
+      if (type) conditions.push(`t.type = '${type}'`);
+      if (categoryId) conditions.push(`t.category_id = '${categoryId}'::uuid`);
+      if (minAmount) conditions.push(`t.amount >= ${minAmount}`);
+      if (maxAmount) conditions.push(`t.amount <= ${maxAmount}`);
+      if (from) conditions.push(`t.occurred_at >= '${from}'::timestamptz`);
+      if (to) conditions.push(`t.occurred_at <= '${to}'::timestamptz`);
+
+      const whereClause = conditions.join(' AND ');
+
+      // Get total count and results in parallel
+      const [countResult, searchResults] = await Promise.all([
+        prisma.$queryRawUnsafe<[{ count: bigint }]>(
+          `SELECT COUNT(*) as count FROM transactions t WHERE ${whereClause}`
+        ),
+        prisma.$queryRawUnsafe<RawSearchResult[]>(`
+          SELECT 
+            t.id,
+            t.type,
+            t.amount::float,
+            t.currency,
+            t.occurred_at,
+            t.category_id,
+            c.name as category_name,
+            t.merchant,
+            t.notes,
+            t.tags,
+            t.payment_method,
+            t.platform,
+            t.transaction_mode,
+            ts_rank(t.search_tsv, plainto_tsquery('english', '${searchTerm.replace(/'/g, "''")}')) as rank
+          FROM transactions t
+          LEFT JOIN categories c ON t.category_id = c.id
+          WHERE ${whereClause}
+          ORDER BY rank DESC, t.occurred_at DESC
+          LIMIT ${limit} OFFSET ${offset}
+        `)
+      ]);
+
+      const total = Number(countResult[0]?.count || 0);
+      
+      if (searchResults.length === 0 && total === 0) {
+        // searchTsv might not be populated - fallback
+        return { results: [], total: 0, used: false };
+      }
+
+      const results: SearchResult[] = searchResults.map((row) => ({
+        id: row.id,
+        type: row.type,
+        amount: row.amount,
+        currency: row.currency,
+        occurredAt: row.occurred_at,
+        categoryName: row.category_name || 'Unknown',
+        categoryId: row.category_id,
+        merchant: row.merchant,
+        notes: row.notes,
+        tags: row.tags || [],
+        paymentMethod: row.payment_method,
+        platform: row.platform,
+        transactionMode: row.transaction_mode,
+        score: row.rank,
+        matchType: 'fulltext' as const,
+      }));
+
+      logger.debug({ userId, searchTerm, total, resultCount: results.length }, 'Full-text search executed');
+      return { results, total, used: true };
+    } catch (error) {
+      logger.warn({ error, userId, searchTerm }, 'Full-text search failed, falling back to ILIKE');
+      return { results: [], total: 0, used: false };
+    }
   }
 
   // Sort results
@@ -98,12 +232,12 @@ export class SearchService {
     });
   }
 
-  // Keyword search using PostgreSQL ILIKE
-  private async keywordSearch(
+  // Build common WHERE clause for keyword search
+  private buildKeywordWhereClause(
     userId: string,
     searchTerm: string,
     filters: SearchFilters
-  ): Promise<SearchResult[]> {
+  ): Prisma.TransactionWhereInput {
     const { 
       type, 
       categoryId, 
@@ -113,15 +247,10 @@ export class SearchService {
       minAmount, 
       maxAmount, 
       from, 
-      to, 
-      page, 
-      limit 
+      to 
     } = filters;
-    const skip = (page - 1) * limit;
 
-    const where: Prisma.TransactionWhereInput = {
-      userId,
-    };
+    const where: Prisma.TransactionWhereInput = { userId };
 
     // If search term is '*', match all (filter-only search from NLP)
     // Otherwise, apply text search
@@ -134,58 +263,53 @@ export class SearchService {
       ];
     }
 
-    // Apply type filter
-    if (type) {
-      where.type = type;
-    }
+    if (type) where.type = type;
+    if (categoryId) where.categoryId = categoryId;
+    if (paymentMethod) where.paymentMethod = { contains: paymentMethod, mode: 'insensitive' };
+    if (platform) where.platform = { contains: platform, mode: 'insensitive' };
+    if (transactionMode) where.transactionMode = transactionMode;
 
-    // Apply category filter
-    if (categoryId) {
-      where.categoryId = categoryId;
-    }
-
-    // Apply payment method filter
-    if (paymentMethod) {
-      where.paymentMethod = { contains: paymentMethod, mode: 'insensitive' };
-    }
-
-    // Apply platform filter
-    if (platform) {
-      where.platform = { contains: platform, mode: 'insensitive' };
-    }
-
-    // Apply transaction mode filter
-    if (transactionMode) {
-      where.transactionMode = transactionMode;
-    }
-
-    // Apply amount filters
     if (minAmount || maxAmount) {
       where.amount = {};
       if (minAmount) where.amount.gte = minAmount;
       if (maxAmount) where.amount.lte = maxAmount;
     }
 
-    // Apply date filters
     if (from || to) {
       where.occurredAt = {};
       if (from) where.occurredAt.gte = new Date(from);
       if (to) where.occurredAt.lte = new Date(to);
     }
 
-    const transactions = await prisma.transaction.findMany({
-      where,
-      include: {
-        category: {
-          select: { name: true },
-        },
-      },
-      orderBy: { occurredAt: 'desc' },
-      skip,
-      take: limit,
-    });
+    return where;
+  }
 
-    return transactions.map((tx, index) => ({
+  // Keyword search with total count (optimized: runs count and query in parallel)
+  private async keywordSearchWithCount(
+    userId: string,
+    searchTerm: string,
+    filters: SearchFilters
+  ): Promise<{ results: SearchResult[]; total: number }> {
+    const { page, limit } = filters;
+    const skip = (page - 1) * limit;
+
+    const where = this.buildKeywordWhereClause(userId, searchTerm, filters);
+
+    // Run count and findMany in parallel
+    const [total, transactions] = await Promise.all([
+      prisma.transaction.count({ where }),
+      prisma.transaction.findMany({
+        where,
+        include: {
+          category: { select: { name: true } },
+        },
+        orderBy: { occurredAt: 'desc' },
+        skip,
+        take: limit,
+      })
+    ]);
+
+    const results = transactions.map((tx, index) => ({
       id: tx.id,
       type: tx.type as 'expense' | 'income',
       amount: tx.amount.toNumber(),
@@ -199,23 +323,26 @@ export class SearchService {
       paymentMethod: tx.paymentMethod,
       platform: tx.platform,
       transactionMode: tx.transactionMode,
-      score: 1 - index * 0.01, // Simple relevance scoring
+      score: 1 - index * 0.01,
       matchType: 'keyword' as const,
     }));
+
+    return { results, total };
   }
 
-  // Hybrid search (keyword + basic relevance scoring)
-  private async hybridSearch(
+  // Hybrid search with total count (keyword + relevance scoring)
+  // OPTIMIZED: Only sorts by score if sortBy === 'relevance' to avoid redundant sorting
+  private async hybridSearchWithCount(
     userId: string,
     searchTerm: string,
     filters: SearchFilters
-  ): Promise<SearchResult[]> {
-    const results = await this.keywordSearch(userId, searchTerm, filters);
+  ): Promise<{ results: SearchResult[]; total: number }> {
+    const { results, total } = await this.keywordSearchWithCount(userId, searchTerm, filters);
 
     // Score results based on match quality
+    const term = searchTerm.toLowerCase();
     const scoredResults = results.map((result) => {
       let score = 0.5;
-      const term = searchTerm.toLowerCase();
 
       // Exact merchant match
       if (result.merchant?.toLowerCase() === term) {
@@ -238,13 +365,15 @@ export class SearchService {
         score = 0.7;
       }
 
-      return { ...result, score };
+      return { ...result, score, matchType: 'hybrid' as const };
     });
 
-    // Sort by score (will be overridden by sortResults if sortBy !== 'relevance')
-    scoredResults.sort((a, b) => b.score - a.score);
+    // Only sort by score if sortBy is 'relevance' (avoids redundant sort in search())
+    if (filters.sortBy === 'relevance') {
+      scoredResults.sort((a, b) => b.score - a.score);
+    }
 
-    return scoredResults;
+    return { results: scoredResults, total };
   }
 
   // Get search suggestions (merchants, categories, tags)

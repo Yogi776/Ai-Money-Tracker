@@ -12,6 +12,7 @@ import { openaiService, AIModelId, AVAILABLE_MODELS } from '../../services/opena
 import { smartErrorHandler } from './services/error-handler.js';
 import { intentClassifier, ClassifiedIntent } from './intent-classifier.js';
 import { logger } from '../../utils/logger.js';
+import { cacheService } from '../../services/cache.service.js';
 
 // MCP Orchestrator - Routes queries to appropriate agents using Intent Classification
 export class AssistantOrchestrator {
@@ -237,36 +238,57 @@ export class AssistantOrchestrator {
     queryIntent: QueryIntent,
     originalQuery: string
   ): Promise<OrchestratorResponse> {
-    // Query data using Data Analyst agent
-    const queryResult = await dataAnalystAgent.query(userId, queryIntent);
+    // Build cache key based on user, query type, and params
+    const cacheKey = `assistant:data:${userId}:${queryIntent.type}:${JSON.stringify(queryIntent.params)}`;
+    
+    // Try to get cached response (1 minute TTL for assistant queries)
+    const cachedResponse = await cacheService.getOrSet<OrchestratorResponse>(
+      cacheKey,
+      async () => {
+        // Query data using Data Analyst agent
+        const queryResult = await dataAnalystAgent.query(userId, queryIntent);
 
-    // Format response using Finance Assistant agent
-    const formatted = financeAssistantAgent.formatResponse(queryResult, originalQuery);
+        // Format response using Finance Assistant agent
+        const formatted = financeAssistantAgent.formatResponse(queryResult, originalQuery);
 
-    return {
-      text: formatted.text,
-      data: formatted.dataVisualization,
-      insights: formatted.insights,
-      suggestions: this.getSuggestions(queryIntent.type),
-    };
+        return {
+          text: formatted.text,
+          data: formatted.dataVisualization,
+          insights: formatted.insights,
+          suggestions: this.getSuggestions(queryIntent.type),
+        };
+      },
+      60 // 1 minute cache TTL
+    );
+    
+    return cachedResponse;
   }
 
   private async handleSavingsQuery(userId: string): Promise<OrchestratorResponse> {
-    // Analyze savings using Cost Saving agent
-    const analysis = await costSavingAgent.analyzeSavings(userId);
+    // Cache key for savings analysis
+    const cacheKey = `assistant:savings:${userId}`;
+    
+    return cacheService.getOrSet<OrchestratorResponse>(
+      cacheKey,
+      async () => {
+        // Analyze savings using Cost Saving agent
+        const analysis = await costSavingAgent.analyzeSavings(userId);
 
-    return {
-      text: this.formatSavingsResponse(analysis),
-      data: {
-        type: 'savings',
-        analysis,
+        return {
+          text: this.formatSavingsResponse(analysis),
+          data: {
+            type: 'savings',
+            analysis,
+          },
+          suggestions: [
+            'Create an optimization plan',
+            'Show my spending trend',
+            'What are my top expenses?',
+          ],
+        };
       },
-      suggestions: [
-        'Create an optimization plan',
-        'Show my spending trend',
-        'What are my top expenses?',
-      ],
-    };
+      60 // 1 minute cache
+    );
   }
 
   private async handleOptimizationQuery(userId: string): Promise<OrchestratorResponse> {
@@ -291,53 +313,71 @@ export class AssistantOrchestrator {
   }
 
   private async handleForecastQuery(userId: string): Promise<OrchestratorResponse> {
-    // Generate forecast analysis using Forecast Agent
-    const forecastAnalysis = await forecastAgent.analyzeForecast(userId, {
-      includeRecommendations: true,
-      includeRiskAssessment: true,
-    });
+    // Cache key for single-month forecast
+    const cacheKey = `assistant:forecast:${userId}:single`;
+    
+    return cacheService.getOrSet<OrchestratorResponse>(
+      cacheKey,
+      async () => {
+        // Generate forecast analysis using Forecast Agent
+        const forecastAnalysis = await forecastAgent.analyzeForecast(userId, {
+          includeRecommendations: true,
+          includeRiskAssessment: true,
+        });
 
-    return {
-      text: this.formatForecastResponse(forecastAnalysis),
-      data: {
-        type: 'forecast',
-        forecast: forecastAnalysis.forecast,
-        insights: forecastAnalysis.insights,
-        recommendations: forecastAnalysis.recommendations,
-        riskAssessment: forecastAnalysis.riskAssessment,
-        actionPlan: forecastAnalysis.actionPlan,
+        return {
+          text: this.formatForecastResponse(forecastAnalysis),
+          data: {
+            type: 'forecast',
+            forecast: forecastAnalysis.forecast,
+            insights: forecastAnalysis.insights,
+            recommendations: forecastAnalysis.recommendations,
+            riskAssessment: forecastAnalysis.riskAssessment,
+            actionPlan: forecastAnalysis.actionPlan,
+          },
+          suggestions: [
+            'Forecast next 3 months',
+            'Get budget recommendations',
+            'Show my spending by category',
+          ],
+        };
       },
-      suggestions: [
-        'Forecast next 3 months',
-        'Get budget recommendations',
-        'Show my spending by category',
-      ],
-    };
+      60 // 1 minute cache
+    );
   }
 
   private async handleMultiMonthForecastQuery(userId: string, numberOfMonths: number): Promise<OrchestratorResponse> {
-    // Generate multi-month forecast analysis using Forecast Agent
-    const multiMonthAnalysis = await forecastAgent.analyzeMultiMonthForecast(userId, numberOfMonths);
+    // Cache key for multi-month forecast
+    const cacheKey = `assistant:forecast:${userId}:multi:${numberOfMonths}`;
+    
+    return cacheService.getOrSet<OrchestratorResponse>(
+      cacheKey,
+      async () => {
+        // Generate multi-month forecast analysis using Forecast Agent
+        const multiMonthAnalysis = await forecastAgent.analyzeMultiMonthForecast(userId, numberOfMonths);
 
-    return {
-      text: this.formatMultiMonthForecastResponse(multiMonthAnalysis, numberOfMonths),
-      data: {
-        type: 'multi_month_forecast',
-        monthlyForecasts: multiMonthAnalysis.monthlyForecasts,
-        totalPredicted: multiMonthAnalysis.totalPredicted,
-        averageMonthly: multiMonthAnalysis.averageMonthly,
-        averageConfidence: multiMonthAnalysis.averageConfidence,
-        trend: multiMonthAnalysis.trend,
-        insights: multiMonthAnalysis.insights,
-        recommendations: multiMonthAnalysis.recommendations,
-        riskAssessment: multiMonthAnalysis.riskAssessment,
+        return {
+          text: this.formatMultiMonthForecastResponse(multiMonthAnalysis, numberOfMonths),
+          data: {
+            type: 'multi_month_forecast',
+            monthlyForecasts: multiMonthAnalysis.monthlyForecasts,
+            totalPredicted: multiMonthAnalysis.totalPredicted,
+            averageMonthly: multiMonthAnalysis.averageMonthly,
+            averageConfidence: multiMonthAnalysis.averageConfidence,
+            trend: multiMonthAnalysis.trend,
+            insights: multiMonthAnalysis.insights,
+            recommendations: multiMonthAnalysis.recommendations,
+            riskAssessment: multiMonthAnalysis.riskAssessment,
+          },
+          suggestions: [
+            'Get budget recommendations',
+            'Show my spending breakdown',
+            'How can I save money over the next months?',
+          ],
+        };
       },
-      suggestions: [
-        'Get budget recommendations',
-        'Show my spending breakdown',
-        'How can I save money over the next months?',
-      ],
-    };
+      60 // 1 minute cache
+    );
   }
 
   private formatMultiMonthForecastResponse(
@@ -480,11 +520,11 @@ What would you like to know?`,
 
   private getSuggestions(queryType: string): string[] {
     const suggestionMap: Record<string, string[]> = {
-      'total_spent': ['Show breakdown by category', 'What were my top expenses?', 'How can I save money?'],
-      'category_breakdown': ['Which category should I reduce?', 'Show spending trend', 'Create a budget'],
-      'spending_trend': ['Why did spending increase?', 'Compare to previous period', 'How to reduce spending?'],
-      'top_expenses': ['Show by category', 'Find savings opportunities', 'Create optimization plan'],
-      'compare_periods': ['What caused the change?', 'Show category breakdown', 'How to improve?'],
+      'total_spent': ['Show breakdown by category 📊', 'Compare to last month ↔️', 'What were my top expenses? 💸', 'How can I save money? 💡'],
+      'category_breakdown': ['Which category should I reduce?', 'Show spending trend', 'Create a budget', 'Am I spending too much on food?'],
+      'spending_trend': ['Why did spending increase?', 'Compare to previous period', 'How to reduce spending?', 'Forecast next month'],
+      'top_expenses': ['Show by category', 'Find savings opportunities', 'Create optimization plan', 'Can I reduce these?'],
+      'compare_periods': ['What caused the change?', 'Show category breakdown', 'How to improve?', 'Set a budget goal'],
     };
     return suggestionMap[queryType] || ['Show my spending', 'Help me save', 'Create a budget'];
   }

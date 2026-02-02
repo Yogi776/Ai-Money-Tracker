@@ -12,6 +12,23 @@ import {
 const MIN_MONTHS_FOR_CONFIDENCE = 3;
 const FORECAST_HISTORY_MONTHS = 12;
 
+// Raw result from SQL aggregation
+interface MonthlyAggregateRow {
+  month: string;
+  category_id: string;
+  category_name: string;
+  total: number;
+  count: bigint;
+}
+
+// Processed monthly aggregate data
+interface MonthlyAggregateData {
+  monthlyTotals: Map<string, number>;
+  categoryMonthData: Map<string, Map<string, number>>;
+  categoryNames: Map<string, string>;
+  sortedMonths: string[];
+}
+
 // =============================================================================
 // FORECASTING METHODS
 // =============================================================================
@@ -325,7 +342,62 @@ function analyzeTrend(data: number[]): TrendAnalysis {
 
 export class ForecastService {
   /**
+   * OPTIMIZED: Fetch monthly aggregates using SQL GROUP BY instead of loading all transactions
+   * Reduces memory usage from O(N) to O(months × categories)
+   */
+  private async fetchMonthlyAggregates(userId: string, historicalStart: Date, endDate: Date): Promise<MonthlyAggregateData> {
+    const aggregates = await prisma.$queryRaw<MonthlyAggregateRow[]>`
+      SELECT 
+        TO_CHAR(t.occurred_at, 'YYYY-MM') as month,
+        t.category_id,
+        c.name as category_name,
+        COALESCE(SUM(t.amount), 0)::float as total,
+        COUNT(*) as count
+      FROM transactions t
+      LEFT JOIN categories c ON t.category_id = c.id
+      WHERE t.user_id = ${userId}::uuid
+        AND t.type = 'expense'
+        AND t.occurred_at >= ${historicalStart}
+        AND t.occurred_at < ${endDate}
+      GROUP BY TO_CHAR(t.occurred_at, 'YYYY-MM'), t.category_id, c.name
+      ORDER BY month ASC
+    `;
+
+    // Process aggregated data
+    const monthlyTotals = new Map<string, number>();
+    const categoryMonthData = new Map<string, Map<string, number>>();
+    const categoryNames = new Map<string, string>();
+
+    for (const row of aggregates) {
+      const { month, category_id, category_name, total } = row;
+      
+      // Monthly totals
+      monthlyTotals.set(month, (monthlyTotals.get(month) || 0) + total);
+      
+      // Category monthly data
+      if (!categoryMonthData.has(category_id)) {
+        categoryMonthData.set(category_id, new Map());
+      }
+      categoryMonthData.get(category_id)!.set(month, total);
+      
+      categoryNames.set(category_id, category_name || 'Unknown');
+    }
+
+    const sortedMonths = Array.from(monthlyTotals.keys()).sort();
+
+    logger.debug({ 
+      userId, 
+      monthCount: sortedMonths.length, 
+      categoryCount: categoryNames.size,
+      aggregateRows: aggregates.length 
+    }, 'Fetched monthly aggregates for forecast');
+
+    return { monthlyTotals, categoryMonthData, categoryNames, sortedMonths };
+  }
+
+  /**
    * Generate enhanced forecast for next month using multiple methods
+   * OPTIMIZED: Uses SQL aggregation instead of loading all transactions
    */
   async generateForecast(userId: string, targetMonth?: string): Promise<EnhancedForecastResult> {
     const now = new Date();
@@ -345,51 +417,14 @@ export class ForecastService {
       targetMonthNumber = periodStart.getMonth() + 1;
     }
 
-    // Get historical data (up to 12 months)
+    // Get historical data (up to 12 months) using optimized SQL aggregation
     const historicalStart = new Date(now.getFullYear() - 1, now.getMonth(), 1);
     
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        userId,
-        type: 'expense',
-        occurredAt: {
-          gte: historicalStart,
-          lt: now,
-        },
-      },
-      include: {
-        category: {
-          select: { id: true, name: true },
-        },
-      },
-      orderBy: { occurredAt: 'asc' },
-    });
+    // OPTIMIZED: Use SQL GROUP BY instead of loading all transactions
+    const { monthlyTotals, categoryMonthData, categoryNames, sortedMonths } = 
+      await this.fetchMonthlyAggregates(userId, historicalStart, now);
 
-    // Organize data by month and category
-    const monthlyTotals = new Map<string, number>();
-    const categoryMonthData = new Map<string, Map<string, number>>();
-    const categoryNames = new Map<string, string>();
-
-    for (const tx of transactions) {
-      const categoryId = tx.categoryId;
-      const monthKey = tx.occurredAt.toISOString().slice(0, 7);
-      const amount = tx.amount.toNumber();
-      
-      // Monthly totals
-      monthlyTotals.set(monthKey, (monthlyTotals.get(monthKey) || 0) + amount);
-      
-      // Category monthly data
-      if (!categoryMonthData.has(categoryId)) {
-        categoryMonthData.set(categoryId, new Map());
-      }
-      const categoryMonth = categoryMonthData.get(categoryId)!;
-      categoryMonth.set(monthKey, (categoryMonth.get(monthKey) || 0) + amount);
-      
-      categoryNames.set(categoryId, tx.category?.name || 'Unknown');
-    }
-
-    // Convert to sorted arrays
-    const sortedMonths = Array.from(monthlyTotals.keys()).sort();
+    // Convert to array for forecasting methods
     const monthlyValues = sortedMonths.map(m => monthlyTotals.get(m) || 0);
 
     // Apply multiple forecasting methods
@@ -659,38 +694,42 @@ export class ForecastService {
       'July', 'August', 'September', 'October', 'November', 'December'
     ];
 
-    const forecasts: Array<{
-      month: string;
-      monthName: string;
-      forecast: EnhancedForecastResult;
-    }> = [];
-
-    let totalPredicted = 0;
-    let totalConfidence = 0;
-
-    // Generate forecast for each month
+    // Build target months array
+    const targetMonths: Array<{ targetMonth: string; monthName: string }> = [];
     for (let i = 1; i <= numberOfMonths; i++) {
       const targetDate = new Date(now.getFullYear(), now.getMonth() + i, 1);
       const targetMonth = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, '0')}`;
       const monthName = `${monthNames[targetDate.getMonth()]} ${targetDate.getFullYear()}`;
+      targetMonths.push({ targetMonth, monthName });
+    }
 
+    // OPTIMIZED: Generate forecasts in parallel using Promise.allSettled
+    const forecastPromises = targetMonths.map(async ({ targetMonth, monthName }) => {
       try {
         const forecast = await this.generateForecast(userId, targetMonth);
-        forecasts.push({
-          month: targetMonth,
-          monthName,
-          forecast,
-        });
-        totalPredicted += forecast.totalPredicted;
-        totalConfidence += forecast.confidence;
+        return { month: targetMonth, monthName, forecast, success: true as const };
       } catch (error) {
         logger.error({ error, targetMonth }, 'Error generating forecast for month');
-        // Continue with other months even if one fails
+        return { month: targetMonth, monthName, error, success: false as const };
       }
-    }
+    });
+
+    const results = await Promise.all(forecastPromises);
+    
+    // Filter successful forecasts
+    const forecasts = results
+      .filter((r): r is { month: string; monthName: string; forecast: EnhancedForecastResult; success: true } => r.success)
+      .map(r => ({ month: r.month, monthName: r.monthName, forecast: r.forecast }));
 
     if (forecasts.length === 0) {
       throw new Error('Unable to generate forecasts. Not enough historical data.');
+    }
+
+    let totalPredicted = 0;
+    let totalConfidence = 0;
+    for (const f of forecasts) {
+      totalPredicted += f.forecast.totalPredicted;
+      totalConfidence += f.forecast.confidence;
     }
 
     const averageMonthly = totalPredicted / forecasts.length;

@@ -36,16 +36,27 @@ class ApiClient {
         message: 'An unexpected error occurred',
       }));
       
-      // Create an error with status code info
-      const error: ApiError & { status?: number } = {
-        ...errorBody,
-        status: response.status,
-      };
-      
-      // Add status code to message for easier error handling
+      // Build error message based on status
+      let errorMessage = errorBody.message || 'An unexpected error occurred';
       if (response.status === 404) {
-        error.message = `404: ${errorBody.message || 'Resource not found'}`;
+        errorMessage = errorBody.message || 'Resource not found';
+      } else if (response.status === 500) {
+        errorMessage = errorBody.message || 'Server error - please try again later';
+      } else if (response.status === 401) {
+        errorMessage = errorBody.message || 'Please log in to continue';
+      } else if (response.status === 403) {
+        errorMessage = errorBody.message || 'Access denied';
       }
+      
+      // Create a proper Error instance with message string
+      const error = new Error(errorMessage) as Error & { 
+        code?: string; 
+        status?: number; 
+        details?: unknown;
+      };
+      error.code = errorBody.code || 'UNKNOWN_ERROR';
+      error.status = response.status;
+      error.details = errorBody.details;
       
       throw error;
     }

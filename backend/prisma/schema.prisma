@@ -118,7 +118,8 @@ model Transaction {
   @@index([userId, categoryId])
   @@index([userId, type])
   @@index([userId, occurredAt, type])
-  @@index([merchant])
+  @@index([userId, merchant])       // User-scoped merchant search (optimized)
+  @@index([userId, amount])          // For amount range queries
   @@index([recurringRuleId])
   @@map("transactions")
 }

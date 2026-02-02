@@ -44,7 +44,7 @@ export interface SearchResult {
   platform: string | null;
   transactionMode: 'online' | 'offline' | null;
   score: number;
-  matchType: 'keyword' | 'semantic';
+  matchType: 'keyword' | 'semantic' | 'fulltext' | 'hybrid';
 }
 
 export interface SearchResponse {

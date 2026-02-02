@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect, useMemo, useCallback, memo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, Message, Conversation, AIModel, AIModelInfo, AssistantResponse } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
@@ -54,47 +54,38 @@ import {
   Legend,
 } from 'recharts';
 
-// HTML entity escape function to prevent XSS
-function escapeHtml(text: string): string {
-  const htmlEscapes: Record<string, string> = {
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  };
-  return text.replace(/[&<>"']/g, (char) => htmlEscapes[char] || char);
-}
-
-// Enhanced markdown renderer component with table support
-function MarkdownText({ text }: { text: string }) {
-  const parseInlineFormatting = (content: string): React.ReactNode[] => {
-    const result: React.ReactNode[] = [];
-    // Escape HTML entities before processing
-    let remaining = escapeHtml(content);
-    let keyIndex = 0;
+// Memoized inline formatting parser - extracted for reuse
+// Note: React automatically handles XSS protection when rendering text in JSX,
+// so we don't need manual HTML escaping here
+const parseInlineFormatting = (content: string): React.ReactNode[] => {
+  const result: React.ReactNode[] = [];
+  let remaining = content;
+  let keyIndex = 0;
+  
+  while (remaining.length > 0) {
+    const boldMatch = remaining.match(/\*\*(.+?)\*\*/);
     
-    while (remaining.length > 0) {
-      const boldMatch = remaining.match(/\*\*(.+?)\*\*/);
-      
-      if (boldMatch && boldMatch.index !== undefined) {
-        if (boldMatch.index > 0) {
-          result.push(<span key={keyIndex++}>{remaining.slice(0, boldMatch.index)}</span>);
-        }
-        result.push(
-          <strong key={keyIndex++} className="font-semibold text-slate-900 dark:text-slate-100">
-            {boldMatch[1]}
-          </strong>
-        );
-        remaining = remaining.slice(boldMatch.index + boldMatch[0].length);
-      } else {
-        result.push(<span key={keyIndex++}>{remaining}</span>);
-        break;
+    if (boldMatch && boldMatch.index !== undefined) {
+      if (boldMatch.index > 0) {
+        result.push(<span key={keyIndex++}>{remaining.slice(0, boldMatch.index)}</span>);
       }
+      result.push(
+        <strong key={keyIndex++} className="font-semibold text-slate-900 dark:text-slate-100">
+          {boldMatch[1]}
+        </strong>
+      );
+      remaining = remaining.slice(boldMatch.index + boldMatch[0].length);
+    } else {
+      result.push(<span key={keyIndex++}>{remaining}</span>);
+      break;
     }
-    
-    return result;
-  };
+  }
+  
+  return result;
+};
+
+// Enhanced markdown renderer component with table support - MEMOIZED
+const MarkdownText = memo(function MarkdownText({ text }: { text: string }) {
 
   // Parse markdown table
   const parseTable = (tableLines: string[], startIdx: number): { element: React.ReactNode; endIdx: number } => {
@@ -237,8 +228,9 @@ function MarkdownText({ text }: { text: string }) {
     return { element, endIdx: currentIdx };
   };
 
-  const parseText = (input: string) => {
-    const lines = input.split('\n');
+  // Memoize the parsed text to avoid re-parsing on every render
+  const parsedContent = useMemo(() => {
+    const lines = text.split('\n');
     const elements: React.ReactNode[] = [];
     let idx = 0;
     
@@ -330,13 +322,238 @@ function MarkdownText({ text }: { text: string }) {
     }
     
     return elements;
-  };
+  }, [text]);
   
-  return <div className="text-sm">{parseText(text)}</div>;
-}
+  return <div className="text-sm">{parsedContent}</div>;
+});
 
 // Chart colors
 const CHART_COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16'];
+
+// =============================================================================
+// LOADING STATE COMPONENTS
+// =============================================================================
+
+// Table skeleton for loading states
+const TableSkeleton = memo(function TableSkeleton() {
+  return (
+    <div className="animate-pulse space-y-3 my-4">
+      <div className="h-8 bg-slate-200 dark:bg-slate-700 rounded-lg w-full" />
+      <div className="h-6 bg-slate-100 dark:bg-slate-800 rounded w-full" />
+      <div className="h-6 bg-slate-100 dark:bg-slate-800 rounded w-full" />
+      <div className="h-6 bg-slate-100 dark:bg-slate-800 rounded w-full" />
+      <div className="h-6 bg-slate-100 dark:bg-slate-800 rounded w-3/4" />
+    </div>
+  );
+});
+
+// Typing indicator with animated dots
+const TypingIndicator = memo(function TypingIndicator() {
+  return (
+    <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+      <span className="text-sm">Analyzing</span>
+      <span className="flex gap-0.5">
+        <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
+        <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
+        <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+      </span>
+    </div>
+  );
+});
+
+// =============================================================================
+// QUICK SUMMARY CARD - Shows immediate key metrics before detailed analysis
+// =============================================================================
+
+interface SummaryData {
+  amount?: number;
+  count?: number;
+  healthScore?: number;
+  spendingLevel?: string;
+  dailyAverage?: number;
+  monthlyAverage?: number;
+  trend?: string;
+}
+
+const QuickSummaryCard = memo(function QuickSummaryCard({ data }: { data: SummaryData }) {
+  if (!data || !data.amount) return null;
+
+  const getHealthColor = (score: number) => {
+    if (score >= 80) return 'text-emerald-600 bg-emerald-50 dark:bg-emerald-900/30';
+    if (score >= 60) return 'text-amber-600 bg-amber-50 dark:bg-amber-900/30';
+    return 'text-red-600 bg-red-50 dark:bg-red-900/30';
+  };
+
+  return (
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 my-4">
+      {/* Total Amount */}
+      <div className="bg-gradient-to-br from-red-50 to-orange-50 dark:from-red-950 dark:to-orange-950 rounded-xl p-4 border border-red-200 dark:border-red-800">
+        <div className="flex items-center gap-2 mb-2">
+          <Wallet className="h-4 w-4 text-red-500" />
+          <span className="text-xs text-slate-600 dark:text-slate-400">Total</span>
+        </div>
+        <p className="text-xl font-bold text-red-600 dark:text-red-400">{formatCurrency(data.amount)}</p>
+      </div>
+
+      {/* Daily Average */}
+      {data.dailyAverage && (
+        <div className="bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-950 dark:to-indigo-950 rounded-xl p-4 border border-blue-200 dark:border-blue-800">
+          <div className="flex items-center gap-2 mb-2">
+            <Calendar className="h-4 w-4 text-blue-500" />
+            <span className="text-xs text-slate-600 dark:text-slate-400">Daily Avg</span>
+          </div>
+          <p className="text-xl font-bold text-blue-600 dark:text-blue-400">{formatCurrency(data.dailyAverage)}</p>
+        </div>
+      )}
+
+      {/* Transactions */}
+      {data.count && (
+        <div className="bg-gradient-to-br from-purple-50 to-violet-50 dark:from-purple-950 dark:to-violet-950 rounded-xl p-4 border border-purple-200 dark:border-purple-800">
+          <div className="flex items-center gap-2 mb-2">
+            <Receipt className="h-4 w-4 text-purple-500" />
+            <span className="text-xs text-slate-600 dark:text-slate-400">Transactions</span>
+          </div>
+          <p className="text-xl font-bold text-purple-600 dark:text-purple-400">{data.count}</p>
+        </div>
+      )}
+
+      {/* Health Score */}
+      {data.healthScore && (
+        <div className={`rounded-xl p-4 border ${getHealthColor(data.healthScore)}`}>
+          <div className="flex items-center gap-2 mb-2">
+            <Gauge className="h-4 w-4" />
+            <span className="text-xs">Health Score</span>
+          </div>
+          <p className="text-xl font-bold">{data.healthScore}/100</p>
+          {data.spendingLevel && <p className="text-xs mt-1">{data.spendingLevel}</p>}
+        </div>
+      )}
+    </div>
+  );
+});
+
+// =============================================================================
+// STRUCTURED TABLE RENDERER - Renders tableData from backend
+// =============================================================================
+
+interface TableDataProps {
+  headers: string[];
+  rows: string[][];
+  summary?: { label: string; value: string }[];
+}
+
+const StructuredTable = memo(function StructuredTable({ tableData, title }: { tableData: TableDataProps; title?: string }) {
+  if (!tableData || !tableData.headers || !tableData.rows || tableData.rows.length === 0) return null;
+
+  return (
+    <div className="bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-900 rounded-xl p-5 my-4 border border-slate-200 dark:border-slate-700 shadow-sm">
+      {title && (
+        <div className="flex items-center gap-2 mb-4">
+          <BarChart3 className="h-5 w-5 text-emerald-500" />
+          <h4 className="font-semibold text-slate-800 dark:text-slate-200">{title}</h4>
+        </div>
+      )}
+
+      {/* Summary Cards */}
+      {tableData.summary && tableData.summary.length > 0 && (
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4">
+          {tableData.summary.map((item, idx) => (
+            <div key={idx} className="bg-white dark:bg-slate-800 rounded-lg p-3 text-center border border-slate-200 dark:border-slate-700">
+              <p className="text-xs text-muted-foreground mb-1">{item.label}</p>
+              <p className="font-semibold text-sm">{item.value}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Table */}
+      <div className="overflow-x-auto">
+        <table className="w-full">
+          <thead>
+            <tr className="bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-900/30 dark:to-teal-900/30">
+              {tableData.headers.map((header, idx) => (
+                <th 
+                  key={idx} 
+                  className={`px-4 py-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300 uppercase tracking-wide border-b-2 border-emerald-200 dark:border-emerald-700 ${idx === 0 ? 'text-left' : 'text-right'}`}
+                >
+                  {header}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {tableData.rows.map((row, rowIdx) => (
+              <tr 
+                key={rowIdx} 
+                className={`${rowIdx % 2 === 0 ? 'bg-white dark:bg-slate-800' : 'bg-slate-50 dark:bg-slate-800/50'} hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors`}
+              >
+                {row.map((cell, cellIdx) => (
+                  <td 
+                    key={cellIdx} 
+                    className={`px-4 py-3 text-sm border-b border-slate-200 dark:border-slate-700 ${cellIdx === 0 ? 'text-left font-medium' : 'text-right'}`}
+                  >
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+});
+
+// =============================================================================
+// CONTEXTUAL SUGGESTIONS HELPER
+// =============================================================================
+
+const getContextualSuggestions = (responseType: string, _data?: unknown): string[] => {
+  switch (responseType) {
+    case 'total':
+      return [
+        'Show category breakdown',
+        'Compare to last month',
+        'Get savings suggestions',
+        'Show spending trend',
+      ];
+    case 'breakdown':
+      return [
+        'How can I reduce spending?',
+        'Compare to benchmarks',
+        'Show monthly trend',
+        'Create a budget plan',
+      ];
+    case 'trend':
+      return [
+        'Forecast next month',
+        'Find savings opportunities',
+        'Show category breakdown',
+        'Set budget goals',
+      ];
+    case 'savings':
+      return [
+        'Create action plan',
+        'Show spending breakdown',
+        'Simulate 20% reduction',
+        'Get financial advice',
+      ];
+    case 'forecast':
+      return [
+        'How to reduce forecast?',
+        'Show current spending',
+        'Create savings plan',
+        'Compare to last month',
+      ];
+    default:
+      return [
+        'Show spending summary',
+        'Find savings opportunities',
+        'Analyze my trends',
+        'Get financial advice',
+      ];
+  }
+};
 
 // Model icons and colors
 const MODEL_CONFIG: Record<AIModel, { icon: typeof Brain; color: string; badge: string }> = {
@@ -354,6 +571,13 @@ interface ForecastItem {
   trend: string;
 }
 
+// TableData structure from backend
+interface BackendTableData {
+  headers: string[];
+  rows: string[][];
+  summary?: { label: string; value: string }[];
+}
+
 interface AssistantResponseData {
   type?: string;
   data?: {
@@ -362,6 +586,13 @@ interface AssistantResponseData {
     period?: string;
     trend?: { month: string; amount: number }[];
     direction?: string;
+    healthScore?: number;
+    spendingLevel?: string;
+    dailyAverage?: number;
+    monthlyAverage?: number;
+    avgPerTransaction?: number;
+    transactionsPerMonth?: number;
+    projectedAnnual?: number;
   } | unknown[];
   breakdown?: { category: string; amount: number; percentage: number; count: number }[];
   analysis?: {
@@ -396,23 +627,66 @@ interface AssistantResponseData {
     rows: (string | number)[][];
     title?: string;
   };
+  // New structured tableData from backend for consistent rendering
+  tableData?: BackendTableData;
   message?: string;
 }
 
-function DataVisualization({ data }: { data: AssistantResponseData }) {
+// Memoized data visualization component
+const DataVisualization = memo(function DataVisualization({ data }: { data: AssistantResponseData }) {
   if (!data || !data.type) return null;
+
+  // Extract summary data for QuickSummaryCard
+  const summaryData = data.data && !Array.isArray(data.data) ? data.data as SummaryData : undefined;
+
+  // Check if we have tableData from backend for structured rendering
+  const tableData = data.tableData;
 
   switch (data.type) {
     case 'total':
-      return <TotalSpendingCard data={data} />;
+      return (
+        <>
+          {/* Quick summary cards for immediate visual feedback */}
+          {summaryData && <QuickSummaryCard data={summaryData} />}
+          {/* Structured table if available, otherwise fall back to card */}
+          {tableData ? (
+            <StructuredTable tableData={tableData} title="Detailed Metrics" />
+          ) : (
+            <TotalSpendingCard data={data} />
+          )}
+        </>
+      );
     case 'breakdown':
-      return <CategoryBreakdownChart data={data} />;
+      return (
+        <>
+          {tableData && <StructuredTable tableData={tableData} title="Category Breakdown" />}
+          <CategoryBreakdownChart data={data} />
+        </>
+      );
     case 'trend':
-      return <SpendingTrendChart data={data} />;
+      return (
+        <>
+          {tableData && <StructuredTable tableData={tableData} title="Trend Data" />}
+          <SpendingTrendChart data={data} />
+        </>
+      );
     case 'list':
-      return <TopExpensesList data={data} />;
+      return (
+        <>
+          {tableData ? (
+            <StructuredTable tableData={tableData} title="Top Expenses" />
+          ) : (
+            <TopExpensesList data={data} />
+          )}
+        </>
+      );
     case 'comparison':
-      return <PeriodComparisonCard data={data} />;
+      return (
+        <>
+          {tableData && <StructuredTable tableData={tableData} title="Period Comparison" />}
+          <PeriodComparisonCard data={data} />
+        </>
+      );
     case 'savings':
       return <SavingsAnalysisCard data={data} />;
     case 'optimization':
@@ -422,11 +696,15 @@ function DataVisualization({ data }: { data: AssistantResponseData }) {
     case 'table':
       return <GenericTableCard data={data} />;
     default:
+      // Fallback: render tableData if available
+      if (tableData) {
+        return <StructuredTable tableData={tableData} />;
+      }
       return null;
   }
-}
+});
 
-function TotalSpendingCard({ data }: { data: AssistantResponseData }) {
+const TotalSpendingCard = memo(function TotalSpendingCard({ data }: { data: AssistantResponseData }) {
   const spendData = data.data as { amount?: number; count?: number; period?: string };
   return (
     <div className="bg-gradient-to-br from-red-50 to-orange-50 dark:from-red-950 dark:to-orange-950 rounded-xl p-5 my-4 border border-red-200 dark:border-red-800 shadow-sm">
@@ -456,9 +734,9 @@ function TotalSpendingCard({ data }: { data: AssistantResponseData }) {
       </div>
     </div>
   );
-}
+});
 
-function CategoryBreakdownChart({ data }: { data: AssistantResponseData }) {
+const CategoryBreakdownChart = memo(function CategoryBreakdownChart({ data }: { data: AssistantResponseData }) {
   const chartData = Array.isArray(data.data) ? data.data as { category: string; amount: number; percentage: number; count?: number }[] : [];
   if (chartData.length === 0) return null;
 
@@ -510,9 +788,9 @@ function CategoryBreakdownChart({ data }: { data: AssistantResponseData }) {
       </div>
     </div>
   );
-}
+});
 
-function SpendingTrendChart({ data }: { data: AssistantResponseData }) {
+const SpendingTrendChart = memo(function SpendingTrendChart({ data }: { data: AssistantResponseData }) {
   const trendInfo = data.data as { trend?: { month: string; amount: number }[]; direction?: string };
   const chartData = trendInfo?.trend || [];
   const direction = trendInfo?.direction || 'stable';
@@ -546,9 +824,9 @@ function SpendingTrendChart({ data }: { data: AssistantResponseData }) {
       </div>
     </div>
   );
-}
+});
 
-function TopExpensesList({ data }: { data: AssistantResponseData }) {
+const TopExpensesList = memo(function TopExpensesList({ data }: { data: AssistantResponseData }) {
   const expenses = Array.isArray(data.data) ? data.data as { amount: number; merchant: string; category: string; date: string }[] : [];
   if (expenses.length === 0) return null;
 
@@ -576,9 +854,9 @@ function TopExpensesList({ data }: { data: AssistantResponseData }) {
       </div>
     </div>
   );
-}
+});
 
-function PeriodComparisonCard({ data }: { data: AssistantResponseData }) {
+const PeriodComparisonCard = memo(function PeriodComparisonCard({ data }: { data: AssistantResponseData }) {
   const comparison = data.data as { period1: { amount: number }; period2: { amount: number }; difference: number; percentChange: number };
   if (!comparison) return null;
   const isIncrease = comparison.difference > 0;
@@ -609,9 +887,9 @@ function PeriodComparisonCard({ data }: { data: AssistantResponseData }) {
       </div>
     </div>
   );
-}
+});
 
-function SavingsAnalysisCard({ data }: { data: AssistantResponseData }) {
+const SavingsAnalysisCard = memo(function SavingsAnalysisCard({ data }: { data: AssistantResponseData }) {
   const analysis = data.analysis;
   if (!analysis) return null;
   const savingsPercent = analysis.totalMonthlySpend > 0 ? Math.round((analysis.potentialMonthlySavings / analysis.totalMonthlySpend) * 100) : 0;
@@ -678,9 +956,9 @@ function SavingsAnalysisCard({ data }: { data: AssistantResponseData }) {
       )}
     </div>
   );
-}
+});
 
-function OptimizationPlanCard({ data }: { data: AssistantResponseData }) {
+const OptimizationPlanCard = memo(function OptimizationPlanCard({ data }: { data: AssistantResponseData }) {
   const plan = data.plan;
   if (!plan) return null;
 
@@ -723,9 +1001,9 @@ function OptimizationPlanCard({ data }: { data: AssistantResponseData }) {
       <p className="mt-4 text-sm text-muted-foreground italic">{plan.summary}</p>
     </div>
   );
-}
+});
 
-function ForecastTableCard({ data }: { data: AssistantResponseData }) {
+const ForecastTableCard = memo(function ForecastTableCard({ data }: { data: AssistantResponseData }) {
   const forecast = data.forecast;
   if (!forecast || !forecast.predictions || forecast.predictions.length === 0) return null;
 
@@ -802,9 +1080,9 @@ function ForecastTableCard({ data }: { data: AssistantResponseData }) {
       )}
     </div>
   );
-}
+});
 
-function GenericTableCard({ data }: { data: AssistantResponseData }) {
+const GenericTableCard = memo(function GenericTableCard({ data }: { data: AssistantResponseData }) {
   const table = data.table;
   if (!table || !table.headers || !table.rows || table.rows.length === 0) return null;
 
@@ -853,7 +1131,7 @@ function GenericTableCard({ data }: { data: AssistantResponseData }) {
       </div>
     </div>
   );
-}
+});
 
 // Main component
 export default function AssistantPage() {
@@ -872,21 +1150,29 @@ export default function AssistantPage() {
   const abortControllerRef = useRef<AbortController | null>(null);
   const queryClient = useQueryClient();
 
-  // Fetch available models
+  // Fetch available models - cached for 5 minutes (rarely changes)
   const { data: modelsData } = useQuery({
     queryKey: ['models'],
     queryFn: () => api.getModels(),
+    staleTime: 5 * 60 * 1000, // 5 minutes
+    gcTime: 10 * 60 * 1000, // 10 minutes
   });
 
+  // Fetch conversations - cached for 30 seconds
   const { data: conversationsData } = useQuery({
     queryKey: ['conversations'],
     queryFn: () => api.getConversations(),
+    staleTime: 30 * 1000, // 30 seconds
+    refetchOnWindowFocus: false,
   });
 
+  // Fetch messages for active conversation - cached for 1 minute
   const { data: messagesData, isLoading: messagesLoading } = useQuery({
     queryKey: ['messages', activeConversation],
     queryFn: () => activeConversation ? api.getMessages(activeConversation) : Promise.resolve({ messages: [] }),
     enabled: !!activeConversation,
+    staleTime: 60 * 1000, // 1 minute
+    refetchOnWindowFocus: false,
   });
 
   const createConversationMutation = useMutation({
@@ -937,13 +1223,13 @@ export default function AssistantPage() {
     },
   });
 
-  const handleStopGeneration = () => {
+  const handleStopGeneration = useCallback(() => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       setIsGenerating(false);
       setWasStopped(true);
     }
-  };
+  }, []);
 
   // Auto-resize textarea
   useEffect(() => {
@@ -1026,18 +1312,19 @@ export default function AssistantPage() {
     }
   };
 
-  const handleSuggestion = (suggestion: string) => {
+  const handleSuggestion = useCallback((suggestion: string) => {
     setInput(suggestion);
     textareaRef.current?.focus();
-  };
+  }, []);
 
-  const handleCopy = async (content: string, id: string) => {
+  const handleCopy = useCallback(async (content: string, id: string) => {
     await navigator.clipboard.writeText(content);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
-  };
+  }, []);
 
-  const parseMessageContent = (content: string | object): { text: string; data?: AssistantResponseData } => {
+  // Memoized message content parser
+  const parseMessageContent = useCallback((content: string | object): { text: string; data?: AssistantResponseData } => {
     const extractFromObject = (obj: Record<string, unknown>): { text: string; data?: AssistantResponseData } => {
       const text = (obj.text as string) || '';
       const data = obj.data as AssistantResponseData | undefined;
@@ -1074,7 +1361,15 @@ export default function AssistantPage() {
       return { text: content };
     }
     return { text: String(content) };
-  };
+  }, []);
+
+  // Memoize parsed messages to avoid re-parsing on every render
+  const parsedMessages = useMemo(() => {
+    return messagesData?.messages?.map((msg: Message) => ({
+      ...msg,
+      parsed: parseMessageContent(msg.content)
+    })) || [];
+  }, [messagesData?.messages, parseMessageContent]);
 
   const models = modelsData?.models || [
     { id: 'gpt-4-turbo-preview' as AIModel, name: 'GPT-4 Turbo', description: 'Most capable' },
@@ -1221,7 +1516,7 @@ export default function AssistantPage() {
         {/* Messages Area */}
         <div className="flex-1 overflow-y-auto">
           <div className="max-w-3xl mx-auto px-4 py-6">
-            {!activeConversation || (messagesData?.messages?.length === 0 && !messagesLoading) ? (
+            {!activeConversation || (parsedMessages.length === 0 && !messagesLoading) ? (
               /* Welcome Screen */
               <div className="flex flex-col items-center justify-center min-h-[60vh]">
                 <div className="w-16 h-16 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-2xl flex items-center justify-center mb-6 shadow-lg">
@@ -1278,10 +1573,10 @@ export default function AssistantPage() {
                 </div>
               </div>
             ) : (
-              /* Messages */
+              /* Messages - using memoized parsed messages for performance */
               <div className="space-y-6">
-                {messagesData?.messages?.map((msg: Message) => {
-                  const { text, data } = parseMessageContent(msg.content);
+                {parsedMessages.map((msg) => {
+                  const { text, data } = msg.parsed;
                   return (
                     <div key={msg.id} className={`flex gap-4 ${msg.role === 'user' ? 'justify-end' : ''}`}>
                       {msg.role === 'assistant' && (
@@ -1320,7 +1615,7 @@ export default function AssistantPage() {
                   );
                 })}
 
-                {/* Loading */}
+                {/* Loading with Enhanced Typing Indicator */}
                 {(sendMessageMutation.isPending || isGenerating) && (
                   <div className="flex gap-4">
                     <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center flex-shrink-0">
@@ -1328,14 +1623,7 @@ export default function AssistantPage() {
                     </div>
                     <div className="flex-1 bg-slate-100 dark:bg-slate-800 rounded-2xl rounded-bl-md px-4 py-3">
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <div className="flex gap-1">
-                            <div className="w-2 h-2 bg-emerald-500 rounded-full animate-bounce" />
-                            <div className="w-2 h-2 bg-emerald-500 rounded-full animate-bounce" style={{ animationDelay: '0.1s' }} />
-                            <div className="w-2 h-2 bg-emerald-500 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }} />
-                          </div>
-                          <span className="text-sm text-muted-foreground">Thinking...</span>
-                        </div>
+                        <TypingIndicator />
                         <button
                           onClick={handleStopGeneration}
                           className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 rounded-md transition-colors"
@@ -1344,6 +1632,8 @@ export default function AssistantPage() {
                           Stop
                         </button>
                       </div>
+                      {/* Table skeleton while loading */}
+                      <TableSkeleton />
                     </div>
                   </div>
                 )}
@@ -1360,15 +1650,23 @@ export default function AssistantPage() {
                   </div>
                 )}
 
-                {/* Suggestions */}
-                {lastResponse?.suggestions && lastResponse.suggestions.length > 0 && !isGenerating && (
+                {/* Contextual Suggestions - Use response type for smarter suggestions */}
+                {!isGenerating && parsedMessages.length > 0 && (
                   <div className="flex flex-wrap gap-2 ml-12">
-                    {lastResponse.suggestions.map((suggestion) => (
+                    {/* Use backend suggestions if available, otherwise use contextual ones */}
+                    {(lastResponse?.suggestions && lastResponse.suggestions.length > 0 
+                      ? lastResponse.suggestions 
+                      : getContextualSuggestions(
+                          parsedMessages[parsedMessages.length - 1]?.parsed?.data?.type || 'default',
+                          parsedMessages[parsedMessages.length - 1]?.parsed?.data
+                        )
+                    ).slice(0, 4).map((suggestion) => (
                       <button
                         key={suggestion}
                         onClick={() => handleSuggestion(suggestion)}
-                        className="px-3 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-full hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-full hover:bg-emerald-50 hover:border-emerald-200 dark:hover:bg-emerald-950 dark:hover:border-emerald-800 transition-all"
                       >
+                        <Lightbulb className="h-3 w-3 text-amber-500" />
                         {suggestion}
                       </button>
                     ))}

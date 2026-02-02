@@ -180,29 +180,64 @@ export class IntentClassifier {
   }
 
   /**
+   * Check if a keyword matches using word boundaries (prevents false positives)
+   * e.g., "unsaved" won't match "save"
+   */
+  private matchesWithWordBoundary(query: string, keyword: string): boolean {
+    // Escape special regex characters in keyword
+    const escapedKeyword = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`\\b${escapedKeyword}\\b`, 'i');
+    return pattern.test(query);
+  }
+
+  /**
+   * Detect if there's negation before a keyword
+   * e.g., "I don't want to save" should not trigger savings intent
+   */
+  private hasNegationBefore(query: string, keyword: string): boolean {
+    const negationPatterns = [
+      new RegExp(`(?:don't|do not|cannot|can't|won't|will not|no|not|never|without)\\s+(?:\\w+\\s+){0,3}${keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i'),
+      new RegExp(`(?:don't|do not|cannot|can't|won't|no|not|never)\\s+(?:want|need|wish|have)\\s+(?:to\\s+)?(?:\\w+\\s+){0,2}${keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i'),
+    ];
+    return negationPatterns.some(p => p.test(query));
+  }
+
+  /**
    * Calculate score for a single agent based on keyword matching
+   * IMPROVED: Uses word boundaries and negation detection
    */
   calculateAgentScore(query: string, agent: AgentRole): AgentScore {
     let score = 0;
     const matchedKeywords: string[] = [];
 
-    // Check weighted keywords
+    // Check weighted keywords with word boundary matching
     for (const [keyword, weight] of Object.entries(agent.keywordWeights)) {
-      if (query.includes(keyword.toLowerCase())) {
-        score += weight;
+      // Use word boundary matching for more accurate results
+      if (this.matchesWithWordBoundary(query, keyword.toLowerCase())) {
+        // Reduce score if negation is detected
+        if (this.hasNegationBefore(query, keyword.toLowerCase())) {
+          score += Math.round(weight * 0.2); // Heavily reduce score for negated keywords
+        } else {
+          score += weight;
+        }
         matchedKeywords.push(keyword);
       }
     }
 
-    // Check regular keywords (lower weight)
+    // Check regular keywords with word boundary matching (lower weight)
     for (const keyword of agent.keywords) {
-      if (query.includes(keyword.toLowerCase()) && !matchedKeywords.includes(keyword)) {
-        score += 3;
+      if (!matchedKeywords.includes(keyword) && this.matchesWithWordBoundary(query, keyword.toLowerCase())) {
+        // Check for negation
+        if (this.hasNegationBefore(query, keyword.toLowerCase())) {
+          score += 1; // Minimal score for negated keywords
+        } else {
+          score += 3;
+        }
         matchedKeywords.push(keyword);
       }
     }
 
-    // Bonus for multiple keyword matches
+    // Bonus for multiple keyword matches (indicates stronger intent)
     if (matchedKeywords.length > 2) {
       score += matchedKeywords.length * 2;
     }

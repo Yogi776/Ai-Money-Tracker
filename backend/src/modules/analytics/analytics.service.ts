@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
+import { cacheService } from '../../services/cache.service.js';
 import {
   SummaryQuery,
   CategoriesQuery,
@@ -11,217 +12,242 @@ import {
   TopMerchant,
 } from './analytics.schema.js';
 
+// Cache TTLs in seconds
+const CACHE_TTL = {
+  SUMMARY: 300,      // 5 minutes
+  CATEGORIES: 300,   // 5 minutes
+  TRENDS: 600,       // 10 minutes
+  TOP_MERCHANTS: 300 // 5 minutes
+};
+
 export class AnalyticsService {
-  // Get summary for a period
+  // Get summary for a period (with caching)
   async getSummary(userId: string, query: SummaryQuery): Promise<SummaryResponse[]> {
     const { period, from, to } = query;
-    const dateRange = this.getDateRange(from, to, period);
-
-    const results: SummaryResponse[] = [];
+    const cacheKey = `analytics:summary:${userId}:${period || 'monthly'}:${from || ''}:${to || ''}`;
     
-    for (const range of dateRange) {
-      const where: Prisma.TransactionWhereInput = {
-        userId,
-        occurredAt: {
-          gte: range.start,
-          lt: range.end,
-        },
-      };
+    return cacheService.getOrSet(cacheKey, async () => {
+      const dateRange = this.getDateRange(from, to, period);
+      const results: SummaryResponse[] = [];
+      
+      for (const range of dateRange) {
+        const where: Prisma.TransactionWhereInput = {
+          userId,
+          occurredAt: {
+            gte: range.start,
+            lt: range.end,
+          },
+        };
 
+        const aggregations = await prisma.transaction.groupBy({
+          by: ['type'],
+          where,
+          _sum: { amount: true },
+          _count: true,
+        });
+
+        const income = aggregations.find(a => a.type === 'income');
+        const expense = aggregations.find(a => a.type === 'expense');
+
+        const totalIncome = income?._sum.amount?.toNumber() || 0;
+        const totalExpense = expense?._sum.amount?.toNumber() || 0;
+
+        results.push({
+          period: range.label,
+          totalIncome,
+          totalExpense,
+          netSavings: totalIncome - totalExpense,
+          transactionCount: (income?._count || 0) + (expense?._count || 0),
+        });
+      }
+
+      return results;
+    }, CACHE_TTL.SUMMARY);
+  }
+
+  // Get category breakdown (with caching)
+  async getCategoryBreakdown(userId: string, query: CategoriesQuery): Promise<CategoryBreakdown[]> {
+    const { from, to, type } = query;
+    const cacheKey = `analytics:categories:${userId}:${from || ''}:${to || ''}:${type || 'all'}`;
+    
+    return cacheService.getOrSet(cacheKey, async () => {
+      const where: Prisma.TransactionWhereInput = { userId };
+      
+      if (from || to) {
+        where.occurredAt = {};
+        if (from) where.occurredAt.gte = new Date(from);
+        if (to) where.occurredAt.lte = new Date(to);
+      }
+      
+      if (type) {
+        where.type = type;
+      }
+
+      // Get totals by category
       const aggregations = await prisma.transaction.groupBy({
-        by: ['type'],
+        by: ['categoryId', 'type'],
         where,
         _sum: { amount: true },
         _count: true,
       });
 
-      const income = aggregations.find(a => a.type === 'income');
-      const expense = aggregations.find(a => a.type === 'expense');
-
-      const totalIncome = income?._sum.amount?.toNumber() || 0;
-      const totalExpense = expense?._sum.amount?.toNumber() || 0;
-
-      results.push({
-        period: range.label,
-        totalIncome,
-        totalExpense,
-        netSavings: totalIncome - totalExpense,
-        transactionCount: (income?._count || 0) + (expense?._count || 0),
+      // Get category names
+      const categoryIds = [...new Set(aggregations.map(a => a.categoryId))];
+      const categories = await prisma.category.findMany({
+        where: { id: { in: categoryIds } },
+        select: { id: true, name: true, type: true },
       });
-    }
 
-    return results;
+      const categoryMap = new Map(categories.map(c => [c.id, c]));
+
+      // Calculate totals for percentages
+      const totalByType = new Map<string, number>();
+      for (const agg of aggregations) {
+        const current = totalByType.get(agg.type) || 0;
+        totalByType.set(agg.type, current + (agg._sum.amount?.toNumber() || 0));
+      }
+
+      // Build response
+      const breakdown: CategoryBreakdown[] = aggregations.map(agg => {
+        const category = categoryMap.get(agg.categoryId);
+        const total = agg._sum.amount?.toNumber() || 0;
+        const typeTotal = totalByType.get(agg.type) || 1;
+
+        return {
+          categoryId: agg.categoryId,
+          categoryName: category?.name || 'Unknown',
+          type: agg.type as 'expense' | 'income',
+          total,
+          count: agg._count,
+          percentage: Math.round((total / typeTotal) * 100 * 100) / 100,
+        };
+      });
+
+      // Sort by total descending
+      return breakdown.sort((a, b) => b.total - a.total);
+    }, CACHE_TTL.CATEGORIES);
   }
 
-  // Get category breakdown
-  async getCategoryBreakdown(userId: string, query: CategoriesQuery): Promise<CategoryBreakdown[]> {
-    const { from, to, type } = query;
-    
-    const where: Prisma.TransactionWhereInput = { userId };
-    
-    if (from || to) {
-      where.occurredAt = {};
-      if (from) where.occurredAt.gte = new Date(from);
-      if (to) where.occurredAt.lte = new Date(to);
-    }
-    
-    if (type) {
-      where.type = type;
-    }
-
-    // Get totals by category
-    const aggregations = await prisma.transaction.groupBy({
-      by: ['categoryId', 'type'],
-      where,
-      _sum: { amount: true },
-      _count: true,
-    });
-
-    // Get category names
-    const categoryIds = [...new Set(aggregations.map(a => a.categoryId))];
-    const categories = await prisma.category.findMany({
-      where: { id: { in: categoryIds } },
-      select: { id: true, name: true, type: true },
-    });
-
-    const categoryMap = new Map(categories.map(c => [c.id, c]));
-
-    // Calculate totals for percentages
-    const totalByType = new Map<string, number>();
-    for (const agg of aggregations) {
-      const current = totalByType.get(agg.type) || 0;
-      totalByType.set(agg.type, current + (agg._sum.amount?.toNumber() || 0));
-    }
-
-    // Build response
-    const breakdown: CategoryBreakdown[] = aggregations.map(agg => {
-      const category = categoryMap.get(agg.categoryId);
-      const total = agg._sum.amount?.toNumber() || 0;
-      const typeTotal = totalByType.get(agg.type) || 1;
-
-      return {
-        categoryId: agg.categoryId,
-        categoryName: category?.name || 'Unknown',
-        type: agg.type as 'expense' | 'income',
-        total,
-        count: agg._count,
-        percentage: Math.round((total / typeTotal) * 100 * 100) / 100,
-      };
-    });
-
-    // Sort by total descending
-    return breakdown.sort((a, b) => b.total - a.total);
-  }
-
-  // Get trends over time
+  /**
+   * Get trends over time (with caching)
+   * OPTIMIZED: Uses SQL GROUP BY with DATE_TRUNC instead of loading all transactions
+   */
   async getTrends(userId: string, query: TrendsQuery): Promise<TrendDataPoint[]> {
     const { interval, from, to } = query;
+    const cacheKey = `analytics:trends:${userId}:${interval || 'month'}:${from || ''}:${to || ''}`;
     
-    // Get default date range (last 12 periods)
-    const endDate = to ? new Date(to) : new Date();
-    let startDate: Date;
-    
-    if (from) {
-      startDate = new Date(from);
-    } else {
-      startDate = new Date(endDate);
-      switch (interval) {
-        case 'day':
-          startDate.setDate(startDate.getDate() - 30);
-          break;
-        case 'week':
-          startDate.setDate(startDate.getDate() - 84); // 12 weeks
-          break;
-        case 'month':
-          startDate.setMonth(startDate.getMonth() - 12);
-          break;
-      }
-    }
-
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        userId,
-        occurredAt: {
-          gte: startDate,
-          lte: endDate,
-        },
-      },
-      select: {
-        type: true,
-        amount: true,
-        occurredAt: true,
-      },
-      orderBy: { occurredAt: 'asc' },
-    });
-
-    // Group by period
-    const periodMap = new Map<string, { income: number; expense: number }>();
-
-    for (const tx of transactions) {
-      const periodKey = this.getPeriodKey(tx.occurredAt, interval);
-      const current = periodMap.get(periodKey) || { income: 0, expense: 0 };
+    return cacheService.getOrSet(cacheKey, async () => {
+      // Get default date range (last 12 periods)
+      const endDate = to ? new Date(to) : new Date();
+      let startDate: Date;
       
-      if (tx.type === 'income') {
-        current.income += tx.amount.toNumber();
+      if (from) {
+        startDate = new Date(from);
       } else {
-        current.expense += tx.amount.toNumber();
+        startDate = new Date(endDate);
+        switch (interval) {
+          case 'day':
+            startDate.setDate(startDate.getDate() - 30);
+            break;
+          case 'week':
+            startDate.setDate(startDate.getDate() - 84); // 12 weeks
+            break;
+          case 'month':
+            startDate.setMonth(startDate.getMonth() - 12);
+            break;
+        }
       }
+
+      // Map interval to PostgreSQL DATE_TRUNC format
+      const truncUnit = interval === 'day' ? 'day' : interval === 'week' ? 'week' : 'month';
+      const dateFormat = interval === 'day' ? 'YYYY-MM-DD' : interval === 'week' ? 'YYYY-MM-DD' : 'YYYY-MM';
+
+      // OPTIMIZED: Use SQL GROUP BY instead of loading all transactions
+      const aggregatedData = await prisma.$queryRawUnsafe<Array<{
+        period: string;
+        type: string;
+        total: number;
+      }>>(`
+        SELECT 
+          TO_CHAR(DATE_TRUNC('${truncUnit}', occurred_at), '${dateFormat}') as period,
+          type,
+          COALESCE(SUM(amount), 0)::float as total
+        FROM transactions
+        WHERE user_id = '${userId}'::uuid
+          AND occurred_at >= '${startDate.toISOString()}'::timestamptz
+          AND occurred_at <= '${endDate.toISOString()}'::timestamptz
+        GROUP BY DATE_TRUNC('${truncUnit}', occurred_at), type
+        ORDER BY period ASC
+      `);
+
+      // Build period map from aggregated data
+      const periodMap = new Map<string, { income: number; expense: number }>();
+      for (const row of aggregatedData) {
+        const current = periodMap.get(row.period) || { income: 0, expense: 0 };
+        if (row.type === 'income') {
+          current.income = row.total;
+        } else {
+          current.expense = row.total;
+        }
+        periodMap.set(row.period, current);
+      }
+
+      // Build response with all periods (including empty ones)
+      const trends: TrendDataPoint[] = [];
+      const periods = this.generatePeriods(startDate, endDate, interval);
       
-      periodMap.set(periodKey, current);
-    }
+      for (const period of periods) {
+        const data = periodMap.get(period) || { income: 0, expense: 0 };
+        trends.push({
+          period,
+          income: Math.round(data.income * 100) / 100,
+          expense: Math.round(data.expense * 100) / 100,
+          net: Math.round((data.income - data.expense) * 100) / 100,
+        });
+      }
 
-    // Build response
-    const trends: TrendDataPoint[] = [];
-    const periods = this.generatePeriods(startDate, endDate, interval);
-    
-    for (const period of periods) {
-      const data = periodMap.get(period) || { income: 0, expense: 0 };
-      trends.push({
-        period,
-        income: Math.round(data.income * 100) / 100,
-        expense: Math.round(data.expense * 100) / 100,
-        net: Math.round((data.income - data.expense) * 100) / 100,
-      });
-    }
-
-    return trends;
+      return trends;
+    }, CACHE_TTL.TRENDS);
   }
 
-  // Get top merchants by spending
+  // Get top merchants by spending (with caching)
   async getTopMerchants(userId: string, query: TopMerchantsQuery): Promise<TopMerchant[]> {
     const { from, to, limit } = query;
+    const cacheKey = `analytics:merchants:${userId}:${from || ''}:${to || ''}:${limit || 10}`;
     
-    const where: Prisma.TransactionWhereInput = {
-      userId,
-      type: 'expense',
-      merchant: { not: null },
-    };
-    
-    if (from || to) {
-      where.occurredAt = {};
-      if (from) where.occurredAt.gte = new Date(from);
-      if (to) where.occurredAt.lte = new Date(to);
-    }
+    return cacheService.getOrSet(cacheKey, async () => {
+      const where: Prisma.TransactionWhereInput = {
+        userId,
+        type: 'expense',
+        merchant: { not: null },
+      };
+      
+      if (from || to) {
+        where.occurredAt = {};
+        if (from) where.occurredAt.gte = new Date(from);
+        if (to) where.occurredAt.lte = new Date(to);
+      }
 
-    // Get totals by merchant
-    const aggregations = await prisma.transaction.groupBy({
-      by: ['merchant'],
-      where,
-      _sum: { amount: true },
-      _count: true,
-      orderBy: { _sum: { amount: 'desc' } },
-      take: limit,
-    });
+      // Get totals by merchant
+      const aggregations = await prisma.transaction.groupBy({
+        by: ['merchant'],
+        where,
+        _sum: { amount: true },
+        _count: true,
+        orderBy: { _sum: { amount: 'desc' } },
+        take: limit,
+      });
 
-    // Calculate total for percentage
-    const total = aggregations.reduce((sum, a) => sum + (a._sum.amount?.toNumber() || 0), 0);
+      // Calculate total for percentage
+      const total = aggregations.reduce((sum, a) => sum + (a._sum.amount?.toNumber() || 0), 0);
 
-    return aggregations.map(agg => ({
-      merchant: agg.merchant || 'Unknown',
-      total: agg._sum.amount?.toNumber() || 0,
-      count: agg._count,
-      percentage: total > 0 ? Math.round(((agg._sum.amount?.toNumber() || 0) / total) * 100 * 100) / 100 : 0,
-    }));
+      return aggregations.map(agg => ({
+        merchant: agg.merchant || 'Unknown',
+        total: agg._sum.amount?.toNumber() || 0,
+        count: agg._count,
+        percentage: total > 0 ? Math.round(((agg._sum.amount?.toNumber() || 0) / total) * 100 * 100) / 100 : 0,
+      }));
+    }, CACHE_TTL.TOP_MERCHANTS);
   }
 
   // Helper: Get date ranges for summary

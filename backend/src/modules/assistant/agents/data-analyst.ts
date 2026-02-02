@@ -106,6 +106,10 @@ export class DataAnalystAgent {
     };
   }
 
+  /**
+   * Get spending trend over time
+   * OPTIMIZED: Uses SQL GROUP BY instead of loading all transactions
+   */
   private async getSpendingTrend(
     userId: string,
     params: { months?: number }
@@ -114,25 +118,23 @@ export class DataAnalystAgent {
     const now = new Date();
     const startDate = new Date(now.getFullYear(), now.getMonth() - months, 1);
 
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        userId,
-        type: 'expense',
-        occurredAt: { gte: startDate },
-      },
-      select: { amount: true, occurredAt: true },
-    });
+    // OPTIMIZED: Use SQL aggregation instead of loading all transactions
+    const monthlyData = await prisma.$queryRaw<Array<{ month: string; total: number }>>`
+      SELECT 
+        TO_CHAR(occurred_at, 'YYYY-MM') as month,
+        COALESCE(SUM(amount), 0)::float as total
+      FROM transactions
+      WHERE user_id = ${userId}::uuid
+        AND type = 'expense'
+        AND occurred_at >= ${startDate}
+      GROUP BY TO_CHAR(occurred_at, 'YYYY-MM')
+      ORDER BY month ASC
+    `;
 
-    const monthlyTotals = new Map<string, number>();
-    for (const tx of transactions) {
-      const key = tx.occurredAt.toISOString().slice(0, 7);
-      const current = monthlyTotals.get(key) || 0;
-      monthlyTotals.set(key, current + tx.amount.toNumber());
-    }
-
-    const trend = Array.from(monthlyTotals.entries())
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([month, amount]) => ({ month, amount }));
+    const trend = monthlyData.map(row => ({ 
+      month: row.month, 
+      amount: row.total 
+    }));
 
     // Calculate trend direction
     let direction = 'stable';

@@ -187,19 +187,19 @@ export class TransactionsService {
     return this.toResponse(transaction);
   }
 
-  // Delete transaction
+  /**
+   * Delete transaction
+   * OPTIMIZED: Uses deleteMany with userId filter instead of findFirst + delete
+   * Reduces queries from 2 to 1
+   */
   async delete(userId: string, id: string): Promise<void> {
-    const existing = await prisma.transaction.findFirst({
+    const result = await prisma.transaction.deleteMany({
       where: { id, userId },
     });
 
-    if (!existing) {
+    if (result.count === 0) {
       throw AppError.notFound('Transaction');
     }
-
-    await prisma.transaction.delete({
-      where: { id },
-    });
   }
 
   private toResponse(transaction: {

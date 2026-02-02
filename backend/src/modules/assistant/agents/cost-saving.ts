@@ -1,8 +1,27 @@
 import { prisma } from '../../../config/database.js';
+import { cacheService } from '../../../services/cache.service.js';
+
+// Cache TTL: 5 minutes for savings analysis (avoids duplicate computation)
+const SAVINGS_CACHE_TTL = 300;
 
 // Cost Saving Agent - Identifies savings opportunities
 export class CostSavingAgent {
+  /**
+   * Analyze savings opportunities for a user
+   * OPTIMIZED: Results are cached for 5 minutes to avoid duplicate computation
+   */
   async analyzeSavings(userId: string): Promise<SavingsAnalysis> {
+    const cacheKey = `savings:analysis:${userId}`;
+    
+    return cacheService.getOrSet(cacheKey, async () => {
+      return this.performSavingsAnalysis(userId);
+    }, SAVINGS_CACHE_TTL);
+  }
+
+  /**
+   * Internal method that performs the actual analysis
+   */
+  private async performSavingsAnalysis(userId: string): Promise<SavingsAnalysis> {
     // Get last 3 months of expenses
     const threeMonthsAgo = new Date();
     threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);

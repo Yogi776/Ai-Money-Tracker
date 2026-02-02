@@ -40,20 +40,37 @@ services:
     build:
       context: ../backend
       dockerfile: Dockerfile
+      target: development
     container_name: money-tracker-backend
     environment:
       NODE_ENV: development
+      # Database configuration
       DATABASE_URL: postgresql://${POSTGRES_USER:-moneytracker}:${POSTGRES_PASSWORD:-moneytracker_secret}@postgres:5432/${POSTGRES_DB:-moneytracker}?schema=public
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER:-moneytracker}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-moneytracker_secret}
+      DB_NAME: ${POSTGRES_DB:-moneytracker}
+      # Redis configuration
       REDIS_URL: redis://redis:6379
-      JWT_SECRET: ${JWT_SECRET:-your-super-secret-jwt-key-change-in-production}
+      # Auth configuration
+      JWT_SECRET: ${JWT_SECRET:-your-super-secret-jwt-key-change-in-production-minimum-32-chars}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      # Server configuration
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
       PORT: 4000
+      # Auto-setup options
+      SEED_DATABASE: ${SEED_DATABASE:-false}
+      # OpenAI (optional)
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4-turbo-preview}
     ports:
       - "4000:4000"
     volumes:
       - ../backend/src:/app/src:ro
-      - ../backend/prisma:/app/prisma:ro
+      - ../backend/prisma:/app/prisma
+      - ../backend/scripts:/app/scripts:ro
+      - ./init.sql:/app/infra/init.sql:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -61,7 +78,35 @@ services:
         condition: service_healthy
     networks:
       - money-tracker-network
-    command: npm run dev
+
+  # One-time setup service (runs migrations, RLS, and seed)
+  backend-setup:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      target: development
+    container_name: money-tracker-setup
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://${POSTGRES_USER:-moneytracker}:${POSTGRES_PASSWORD:-moneytracker_secret}@postgres:5432/${POSTGRES_DB:-moneytracker}?schema=public
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER:-moneytracker}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-moneytracker_secret}
+      DB_NAME: ${POSTGRES_DB:-moneytracker}
+      SEED_DATABASE: "true"
+    volumes:
+      - ../backend/prisma:/app/prisma
+      - ../backend/scripts:/app/scripts:ro
+      - ./init.sql:/app/infra/init.sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - money-tracker-network
+    command: echo "Setup complete!"
+    profiles:
+      - setup
 
 volumes:
   postgres_data:

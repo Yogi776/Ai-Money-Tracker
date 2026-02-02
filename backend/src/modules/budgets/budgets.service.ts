@@ -50,6 +50,7 @@ function getPeriodDateRange(period: string): { start: Date; end: Date } {
 
 export const budgetsService = {
   // Get all budgets for a user with spending data
+  // OPTIMIZED: Uses single grouped query instead of N+1 queries
   async getBudgets(userId: string, query?: BudgetQuery) {
     const where: any = { userId };
     
@@ -68,43 +69,72 @@ export const budgetsService = {
       orderBy: { createdAt: 'desc' },
     });
 
-    // Calculate spent amount for each budget
-    const budgetsWithSpending = await Promise.all(
-      budgets.map(async (budget) => {
-        const { start, end } = getPeriodDateRange(budget.period);
-        
-        const spending = await prisma.transaction.aggregate({
-          where: {
-            userId,
-            categoryId: budget.categoryId,
-            type: 'expense',
-            occurredAt: {
-              gte: start,
-              lte: end,
-            },
-          },
-          _sum: {
-            amount: true,
-          },
-        });
+    if (budgets.length === 0) {
+      return [];
+    }
 
-        const spent = spending._sum.amount || new Decimal(0);
-        const limit = budget.amountLimit;
-        const remaining = limit.minus(spent);
-        const percentUsed = limit.isZero() ? 0 : spent.dividedBy(limit).times(100).toNumber();
+    // Group budgets by period to batch queries efficiently
+    const periodGroups = new Map<string, { start: Date; end: Date; categoryIds: string[] }>();
+    
+    for (const budget of budgets) {
+      const { start, end } = getPeriodDateRange(budget.period);
+      const periodKey = `${budget.period}`;
+      
+      if (!periodGroups.has(periodKey)) {
+        periodGroups.set(periodKey, { start, end, categoryIds: [] });
+      }
+      periodGroups.get(periodKey)!.categoryIds.push(budget.categoryId);
+    }
 
-        return {
-          ...budget,
-          spent: spent.toNumber(),
-          remaining: remaining.toNumber(),
-          percentUsed: Math.round(percentUsed * 100) / 100,
-          isOverBudget: remaining.isNegative(),
-          isNearLimit: percentUsed >= budget.alertAt,
-          periodStart: start.toISOString(),
-          periodEnd: end.toISOString(),
-        };
-      })
-    );
+    // Fetch all spending data in batched queries (one per period type)
+    const spendingMap = new Map<string, number>();
+    
+    for (const [periodKey, { start, end, categoryIds }] of periodGroups) {
+      const spending = await prisma.transaction.groupBy({
+        by: ['categoryId'],
+        where: {
+          userId,
+          categoryId: { in: categoryIds },
+          type: 'expense',
+          occurredAt: {
+            gte: start,
+            lte: end,
+          },
+        },
+        _sum: {
+          amount: true,
+        },
+      });
+
+      // Map spending by "period:categoryId" key
+      for (const s of spending) {
+        const key = `${periodKey}:${s.categoryId}`;
+        spendingMap.set(key, s._sum.amount?.toNumber() || 0);
+      }
+    }
+
+    // Build response with spending data
+    const budgetsWithSpending = budgets.map((budget) => {
+      const { start, end } = getPeriodDateRange(budget.period);
+      const spendingKey = `${budget.period}:${budget.categoryId}`;
+      const spentAmount = spendingMap.get(spendingKey) || 0;
+      
+      const spent = new Decimal(spentAmount);
+      const limit = budget.amountLimit;
+      const remaining = limit.minus(spent);
+      const percentUsed = limit.isZero() ? 0 : spent.dividedBy(limit).times(100).toNumber();
+
+      return {
+        ...budget,
+        spent: spent.toNumber(),
+        remaining: remaining.toNumber(),
+        percentUsed: Math.round(percentUsed * 100) / 100,
+        isOverBudget: remaining.isNegative(),
+        isNearLimit: percentUsed >= budget.alertAt,
+        periodStart: start.toISOString(),
+        periodEnd: end.toISOString(),
+      };
+    });
 
     return budgetsWithSpending;
   },

@@ -25,7 +25,10 @@ class SecurityService {
         this.redisClient = createClient({ url: env.REDIS_URL });
         
         this.redisClient.on('error', (err) => {
-          logger.error({ error: err.message }, 'Redis client error');
+          // Suppress repeated error logs
+          if (this.isRedisConnected) {
+            logger.error({ error: err.message }, 'Redis client error');
+          }
           this.isRedisConnected = false;
         });
 
@@ -34,10 +37,17 @@ class SecurityService {
           this.isRedisConnected = true;
         });
 
-        await this.redisClient.connect();
+        // Add timeout for Redis connection (5 seconds)
+        const connectPromise = this.redisClient.connect();
+        const timeoutPromise = new Promise((_, reject) => 
+          setTimeout(() => reject(new Error('Redis connection timeout')), 5000)
+        );
+
+        await Promise.race([connectPromise, timeoutPromise]);
       } catch (error) {
         logger.warn('Redis not available, using in-memory store for login attempts');
         this.redisClient = null;
+        this.isRedisConnected = false;
       }
     } else {
       logger.info('Redis URL not configured, using in-memory store for login attempts');

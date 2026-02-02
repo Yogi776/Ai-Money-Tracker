@@ -337,15 +337,22 @@ export class RecurringService {
         await tx.transaction.createMany({ data: transactionsToCreate });
       }
 
-      // Update all rules
-      for (const update of ruleUpdates) {
-        await tx.recurringRule.update({
-          where: { id: update.id },
-          data: {
-            nextRunAt: update.nextRunAt,
-            lastRunAt: now,
-          },
-        });
+      // OPTIMIZED: Batch update all rules using raw SQL instead of N individual updates
+      if (ruleUpdates.length > 0) {
+        // Build VALUES clause for batch update
+        const valuesClauses = ruleUpdates.map(u => 
+          `('${u.id}'::uuid, '${u.nextRunAt.toISOString()}'::timestamptz)`
+        ).join(', ');
+
+        await tx.$executeRawUnsafe(`
+          UPDATE recurring_rules AS r
+          SET 
+            next_run_at = v.next_run_at,
+            last_run_at = '${now.toISOString()}'::timestamptz,
+            updated_at = NOW()
+          FROM (VALUES ${valuesClauses}) AS v(id, next_run_at)
+          WHERE r.id = v.id
+        `);
       }
 
       // Fetch created transactions to get their IDs

@@ -21,38 +21,221 @@ export class FinanceAssistantAgent {
     }
   }
 
-  private formatTotalResponse(data: TotalData, _query: string): FormattedResponse {
+  private formatTotalResponse(data: TotalData, userQuery: string): FormattedResponse {
     const amount = data.amount;
     const formatted = `₹${amount.toLocaleString('en-IN')}`;
-
+    
+    // Parse period to calculate accurate metrics
+    const periodParts = data.period.split(' to ');
+    let daysInPeriod = 30; // Default
+    let monthsInPeriod = 1;
+    
+    if (periodParts.length === 2) {
+      const startDate = new Date(periodParts[0]);
+      const endDate = new Date(periodParts[1]);
+      daysInPeriod = Math.max(1, Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)));
+      monthsInPeriod = Math.max(1, Math.round(daysInPeriod / 30));
+    } else if (userQuery.toLowerCase().includes('3 month') || userQuery.toLowerCase().includes('last 3')) {
+      daysInPeriod = 90;
+      monthsInPeriod = 3;
+    } else if (userQuery.toLowerCase().includes('6 month')) {
+      daysInPeriod = 180;
+      monthsInPeriod = 6;
+    } else if (userQuery.toLowerCase().includes('year') || userQuery.toLowerCase().includes('12 month')) {
+      daysInPeriod = 365;
+      monthsInPeriod = 12;
+    }
+    
+    // Calculate comprehensive metrics
+    const dailyAverage = Math.round(amount / daysInPeriod);
+    const weeklyAverage = Math.round(amount / Math.max(1, Math.ceil(daysInPeriod / 7)));
+    const monthlyAverage = Math.round(amount / monthsInPeriod);
+    const avgPerTransaction = data.count > 0 ? Math.round(amount / data.count) : 0;
+    const transactionsPerDay = data.count / daysInPeriod;
+    const transactionsPerMonth = Math.round(data.count / monthsInPeriod);
+    
+    // Calculate projected annual spending
+    const projectedAnnual = Math.round((amount / daysInPeriod) * 365);
+    
+    // Determine spending level based on monthly average (normalized)
+    let spendingLevel = '';
+    let spendingIcon = '';
     let insight = '';
-    let recommendation = '';
-    if (amount > 100000) {
-      insight = '⚠️ High spending detected. This is above average monthly expense.';
-      recommendation = 'Consider setting a budget limit and tracking daily expenses.';
-    } else if (amount > 50000) {
-      insight = '📊 Moderate spending level. Room for optimization.';
-      recommendation = 'Review your top categories to find potential savings.';
-    } else if (amount < 20000) {
-      insight = '✅ Excellent! Low spending maintained.';
-      recommendation = 'Great job! Consider investing the savings.';
+    let healthStatus = '';
+    let healthScore = 0;
+    
+    if (monthlyAverage > 100000) {
+      spendingLevel = 'Very High';
+      spendingIcon = '🔴';
+      insight = 'Your monthly average spending is significantly above typical expenses. Consider reviewing large recurring costs.';
+      healthStatus = 'Needs Immediate Attention';
+      healthScore = 40;
+    } else if (monthlyAverage > 75000) {
+      spendingLevel = 'High';
+      spendingIcon = '🟠';
+      insight = 'Your spending is elevated. There are likely opportunities to optimize without major lifestyle changes.';
+      healthStatus = 'Fair';
+      healthScore = 55;
+    } else if (monthlyAverage > 50000) {
+      spendingLevel = 'Moderate';
+      spendingIcon = '🟡';
+      insight = 'Your spending is at a manageable level with room for strategic savings.';
+      healthStatus = 'Good';
+      healthScore = 70;
+    } else if (monthlyAverage > 30000) {
+      spendingLevel = 'Balanced';
+      spendingIcon = '🟢';
+      insight = 'You\'re maintaining a healthy spending pattern. Focus on maintaining and optimizing.';
+      healthStatus = 'Very Good';
+      healthScore = 85;
+    } else {
+      spendingLevel = 'Excellent';
+      spendingIcon = '✅';
+      insight = 'Outstanding spending discipline! You\'re well-positioned for savings and investments.';
+      healthStatus = 'Excellent';
+      healthScore = 95;
     }
 
+    // Build comprehensive insights
+    const insights: string[] = [];
+    const warnings: string[] = [];
+    const positives: string[] = [];
+    
+    // Transaction frequency analysis
+    if (transactionsPerDay > 5) {
+      warnings.push(`⚠️ High transaction frequency (${transactionsPerDay.toFixed(1)}/day) - frequent small purchases add up quickly`);
+    } else if (transactionsPerDay > 3) {
+      insights.push(`📊 Moderate transaction frequency (${transactionsPerDay.toFixed(1)}/day) - consider batching purchases`);
+    } else if (transactionsPerDay < 1 && monthlyAverage > 40000) {
+      warnings.push(`💳 Low frequency but high spending - large individual purchases may need review`);
+    } else {
+      positives.push(`✅ Healthy transaction pattern - averaging ${transactionsPerDay.toFixed(1)} transactions/day`);
+    }
+    
+    // Average transaction size analysis
+    if (avgPerTransaction > 5000) {
+      insights.push(`💰 Large average transaction size (₹${avgPerTransaction.toLocaleString('en-IN')}) - review necessity of big purchases`);
+    } else if (avgPerTransaction < 200 && data.count > 50) {
+      insights.push(`🛒 Many small purchases detected - consider if these add up unnecessarily`);
+    }
+    
+    // Projected annual analysis
+    if (projectedAnnual > 1200000) {
+      warnings.push(`📈 At this rate, annual spending would be ₹${(projectedAnnual/100000).toFixed(1)} lakhs - consider long-term impact`);
+    }
+    
+    // Savings potential calculation
+    const savingsPotential10 = Math.round(monthlyAverage * 0.10);
+    const savingsPotential20 = Math.round(monthlyAverage * 0.20);
+    const annualSavings10 = savingsPotential10 * 12;
+    const annualSavings20 = savingsPotential20 * 12;
+
+    // Period-specific messaging
+    const periodLabel = monthsInPeriod === 1 ? 'this month' : 
+                        monthsInPeriod === 3 ? 'the last 3 months' :
+                        monthsInPeriod === 6 ? 'the last 6 months' :
+                        monthsInPeriod === 12 ? 'the past year' :
+                        `the last ${monthsInPeriod} months`;
+
     return {
-      text: `**💰 Total Spending Analysis**
+      text: `## 💰 Comprehensive Spending Analysis
 
-You spent **${formatted}** during ${data.period} across **${data.count} transactions**.
+### 📋 Executive Summary
+In **${periodLabel}** (${data.period}), you spent a total of **${formatted}** across **${data.count} transactions**.
 
-${insight}
+${spendingIcon} **Status:** ${spendingLevel} Spending | **Health Score:** ${healthScore}/100
 
-${recommendation ? `💡 **Recommendation:** ${recommendation}` : ''}`,
-      insights: insight ? [insight] : [],
+---
+
+### 📊 Detailed Breakdown
+
+| Metric | Value | Insight |
+|--------|-------|---------|
+| **Total Spent** | ${formatted} | Over ${daysInPeriod} days |
+| **Monthly Average** | ₹${monthlyAverage.toLocaleString('en-IN')} | ${monthsInPeriod > 1 ? `Based on ${monthsInPeriod} months` : 'Current month'} |
+| **Daily Average** | ₹${dailyAverage.toLocaleString('en-IN')} | ${dailyAverage > 2500 ? '⚠️ Above ideal' : '✅ Reasonable'} |
+| **Weekly Average** | ₹${weeklyAverage.toLocaleString('en-IN')} | Budget planning reference |
+| **Per Transaction** | ₹${avgPerTransaction.toLocaleString('en-IN')} | Average purchase size |
+| **Transactions/Month** | ${transactionsPerMonth} | ${transactionsPerMonth > 60 ? 'High frequency' : 'Normal frequency'} |
+
+---
+
+### 📈 Financial Projections
+
+| Projection | Amount |
+|------------|--------|
+| **Projected Annual** | ₹${projectedAnnual.toLocaleString('en-IN')} |
+| **10% Savings Potential** | ₹${savingsPotential10.toLocaleString('en-IN')}/month (₹${annualSavings10.toLocaleString('en-IN')}/year) |
+| **20% Savings Potential** | ₹${savingsPotential20.toLocaleString('en-IN')}/month (₹${annualSavings20.toLocaleString('en-IN')}/year) |
+
+---
+
+### 🔍 Key Analysis
+
+**Overall Assessment:** ${insight}
+
+${warnings.length > 0 ? `\n**⚠️ Areas of Concern:**\n${warnings.map(w => `- ${w}`).join('\n')}\n` : ''}
+${positives.length > 0 ? `\n**✅ Positive Indicators:**\n${positives.map(p => `- ${p}`).join('\n')}\n` : ''}
+${insights.length > 0 ? `\n**💡 Observations:**\n${insights.map(i => `- ${i}`).join('\n')}\n` : ''}
+
+---
+
+### 🎯 Personalized Recommendations
+
+1. **Set a Daily Budget** - Aim for ₹${Math.round(dailyAverage * 0.85).toLocaleString('en-IN')}/day to save 15%
+2. **Review Category Spending** - Identify where the bulk of ₹${formatted} went
+3. **Track Large Purchases** - Flag any transactions over ₹${Math.round(avgPerTransaction * 3).toLocaleString('en-IN')}
+4. **Monthly Review** - Compare each month's ₹${monthlyAverage.toLocaleString('en-IN')} average to goals
+5. **Emergency Fund** - With this spending, aim for ${Math.round(monthlyAverage * 6 / 100000 * 10) / 10} lakhs emergency fund
+
+---
+
+### 🔮 What Would You Like to Know?
+
+- 📊 **"Show category breakdown"** - See where your money went
+- 📈 **"Compare to last period"** - Track your progress
+- 💡 **"Get savings suggestions"** - Personalized tips to reduce spending
+- 🎯 **"Set a budget goal"** - Create spending targets
+- 📉 **"Show spending trend"** - Visualize patterns over time`,
+      insights: [...warnings, ...insights, ...positives, insight],
       dataVisualization: {
         type: 'total',
         data: {
           amount: amount,
           count: data.count,
           period: data.period,
+          daysInPeriod: daysInPeriod,
+          monthsInPeriod: monthsInPeriod,
+          dailyAverage: dailyAverage,
+          weeklyAverage: weeklyAverage,
+          monthlyAverage: monthlyAverage,
+          avgPerTransaction: avgPerTransaction,
+          transactionsPerMonth: transactionsPerMonth,
+          projectedAnnual: projectedAnnual,
+          savingsPotential10: savingsPotential10,
+          savingsPotential20: savingsPotential20,
+          spendingLevel: spendingLevel,
+          healthStatus: healthStatus,
+          healthScore: healthScore,
+        },
+        tableData: {
+          headers: ['Metric', 'Value', 'Insight'],
+          rows: [
+            ['Total Spent', formatted, `Over ${daysInPeriod} days`],
+            ['Monthly Average', `₹${monthlyAverage.toLocaleString('en-IN')}`, monthsInPeriod > 1 ? `Based on ${monthsInPeriod} months` : 'Current month'],
+            ['Daily Average', `₹${dailyAverage.toLocaleString('en-IN')}`, dailyAverage > 2500 ? '⚠️ Above ideal' : '✅ Reasonable'],
+            ['Weekly Average', `₹${weeklyAverage.toLocaleString('en-IN')}`, 'Budget planning reference'],
+            ['Per Transaction', `₹${avgPerTransaction.toLocaleString('en-IN')}`, 'Average purchase size'],
+            ['Transactions/Month', `${transactionsPerMonth}`, transactionsPerMonth > 60 ? 'High frequency' : 'Normal frequency'],
+            ['Projected Annual', `₹${projectedAnnual.toLocaleString('en-IN')}`, 'Based on current rate'],
+            ['10% Savings', `₹${savingsPotential10.toLocaleString('en-IN')}/mo`, `₹${annualSavings10.toLocaleString('en-IN')}/year`],
+            ['20% Savings', `₹${savingsPotential20.toLocaleString('en-IN')}/mo`, `₹${annualSavings20.toLocaleString('en-IN')}/year`],
+          ],
+          summary: [
+            { label: 'Status', value: `${spendingIcon} ${spendingLevel} Spending` },
+            { label: 'Health Score', value: `${healthScore}/100` },
+            { label: 'Health Status', value: healthStatus },
+          ],
         },
       },
     };
@@ -60,34 +243,77 @@ ${recommendation ? `💡 **Recommendation:** ${recommendation}` : ''}`,
 
   private formatBreakdownResponse(data: BreakdownData[], _query: string): FormattedResponse {
     const top5 = data.slice(0, 5);
+    const totalAmount = data.reduce((sum, d) => sum + d.amount, 0);
+    const totalTransactions = data.reduce((sum, d) => sum + d.count, 0);
     
-    const summary = top5
-      .map((d, i) => `${i + 1}. **${d.category}**: ₹${d.amount.toLocaleString('en-IN')} (${d.percentage}%)`)
-      .join('\n');
-
     const insights: string[] = [];
     const recommendations: string[] = [];
     
     // Analyze spending patterns
     if (top5[0]?.percentage > 40) {
-      insights.push(`⚠️ **${top5[0].category}** dominates your spending at ${top5[0].percentage}%.`);
-      recommendations.push(`Consider reducing ${top5[0].category} expenses by 15-20%.`);
+      insights.push(`⚠️ **${top5[0].category}** dominates at ${top5[0].percentage}% - this is high concentration.`);
+      recommendations.push(`Set a budget cap for ${top5[0].category} at ₹${Math.round(top5[0].amount * 0.8).toLocaleString('en-IN')}/month.`);
     }
     
     if (top5[0]?.percentage + (top5[1]?.percentage || 0) > 60) {
       insights.push('📊 Top 2 categories account for over 60% of spending.');
-      recommendations.push('Diversify your spending or set category-specific budgets.');
+      recommendations.push('Diversify spending or set category-specific budgets.');
+    }
+
+    // Find potential savings
+    const discretionaryCategories = ['Entertainment', 'Dining', 'Shopping', 'Subscriptions'];
+    const discretionarySpend = data.filter(d => 
+      discretionaryCategories.some(cat => d.category.toLowerCase().includes(cat.toLowerCase()))
+    ).reduce((sum, d) => sum + d.amount, 0);
+    
+    if (discretionarySpend > totalAmount * 0.3) {
+      insights.push(`💡 Discretionary spending is ${Math.round((discretionarySpend / totalAmount) * 100)}% of total.`);
+      recommendations.push(`Reducing discretionary spending by 20% could save ₹${Math.round(discretionarySpend * 0.2).toLocaleString('en-IN')}/month.`);
     }
 
     return {
-      text: `**📊 Category Breakdown Analysis**
+      text: `## 📊 Category Breakdown Analysis
 
-Your spending is distributed across categories:
+### Overview
+Your spending is distributed across **${data.length} categories** totaling **₹${totalAmount.toLocaleString('en-IN')}** in **${totalTransactions} transactions**.
 
-${summary}
+---
 
-${insights.length > 0 ? `\n**Key Insights:**\n${insights.join('\n')}\n` : ''}
-${recommendations.length > 0 ? `\n**💡 Recommendations:**\n${recommendations.map(r => `• ${r}`).join('\n')}` : ''}`,
+### 🏆 Top Categories
+
+| Rank | Category | Amount | % of Total | Transactions |
+|------|----------|--------|------------|--------------|
+${top5.map((d, i) => `| ${i + 1} | **${d.category}** | ₹${d.amount.toLocaleString('en-IN')} | ${d.percentage}% | ${d.count} |`).join('\n')}
+
+---
+
+### 📈 Spending Distribution
+
+${top5[0] ? `🥇 **${top5[0].category}** leads with ₹${top5[0].amount.toLocaleString('en-IN')} (${top5[0].percentage}%)` : ''}
+${top5[1] ? `\n🥈 **${top5[1].category}** follows with ₹${top5[1].amount.toLocaleString('en-IN')} (${top5[1].percentage}%)` : ''}
+${top5[2] ? `\n🥉 **${top5[2].category}** at ₹${top5[2].amount.toLocaleString('en-IN')} (${top5[2].percentage}%)` : ''}
+
+---
+
+### 💡 Key Insights
+
+${insights.length > 0 ? insights.map(i => `- ${i}`).join('\n') : '- Your spending distribution looks balanced.'}
+
+---
+
+### 🎯 Recommendations
+
+${recommendations.length > 0 ? recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n') : '1. Continue monitoring your top categories.\n2. Consider setting category budgets.\n3. Track discretionary spending.'}
+
+---
+
+### 🔍 Quick Actions
+
+Would you like to:
+- 📉 **Analyze trends** for any specific category
+- 💰 **Get savings tips** for your top spending areas
+- 📊 **Compare** this to industry benchmarks
+- 🎯 **Set budgets** for each category`,
       insights,
       dataVisualization: {
         type: 'breakdown',
@@ -97,6 +323,21 @@ ${recommendations.length > 0 ? `\n**💡 Recommendations:**\n${recommendations.m
           percentage: d.percentage,
           count: d.count,
         })),
+        tableData: {
+          headers: ['Rank', 'Category', 'Amount', '% of Total', 'Transactions'],
+          rows: top5.map((d, i) => [
+            `${i + 1}`,
+            d.category,
+            `₹${d.amount.toLocaleString('en-IN')}`,
+            `${d.percentage}%`,
+            `${d.count}`,
+          ]),
+          summary: [
+            { label: 'Total Categories', value: `${data.length}` },
+            { label: 'Total Amount', value: `₹${totalAmount.toLocaleString('en-IN')}` },
+            { label: 'Total Transactions', value: `${totalTransactions}` },
+          ],
+        },
       },
     };
   }
@@ -157,6 +398,20 @@ ${summary}
           max: max,
           min: min,
         },
+        tableData: {
+          headers: ['Month', 'Amount', 'Status'],
+          rows: trend.map((t, i) => [
+            t.month,
+            `₹${t.amount.toLocaleString('en-IN')}`,
+            i === trend.length - 1 ? 'Latest' : (t.amount > average ? '📈 Above avg' : '📉 Below avg'),
+          ]),
+          summary: [
+            { label: 'Trend', value: direction === 'increasing' ? '📈 Increasing' : (direction === 'decreasing' ? '📉 Decreasing' : '➡️ Stable') },
+            { label: 'Average', value: `₹${Math.round(average).toLocaleString('en-IN')}` },
+            { label: 'Range', value: `₹${min.toLocaleString('en-IN')} - ₹${max.toLocaleString('en-IN')}` },
+            { label: 'Month Change', value: `${monthChange > 0 ? '+' : ''}${monthChange}%` },
+          ],
+        },
       },
     };
   }
@@ -208,6 +463,19 @@ ${insights.length > 0 ? `\n**Key Insights:**\n${insights.join('\n')}` : ''}`,
           category: item.category,
           date: item.date,
         })),
+        tableData: {
+          headers: ['#', 'Amount', 'Merchant', 'Category'],
+          rows: data.slice(0, 5).map((item, i) => [
+            `${i + 1}`,
+            `₹${item.amount.toLocaleString('en-IN')}`,
+            item.merchant || 'Unknown',
+            item.category,
+          ]),
+          summary: [
+            { label: 'Top 5 Total', value: `₹${total.toLocaleString('en-IN')}` },
+            { label: 'Categories', value: categories.join(', ') },
+          ],
+        },
       },
     };
   }
@@ -259,6 +527,17 @@ Your spending has **${direction}** by **${Math.abs(percentChange)}%**
           difference: difference,
           percentChange: percentChange,
         },
+        tableData: {
+          headers: ['Period', 'Amount', 'Change'],
+          rows: [
+            ['Previous', `₹${period1.amount.toLocaleString('en-IN')}`, '-'],
+            ['Current', `₹${period2.amount.toLocaleString('en-IN')}`, `${isIncrease ? '+' : ''}${percentChange}%`],
+          ],
+          summary: [
+            { label: 'Difference', value: `${isIncrease ? '+' : '-'}₹${Math.abs(difference).toLocaleString('en-IN')}` },
+            { label: 'Status', value: insight },
+          ],
+        },
       },
     };
   }
@@ -302,6 +581,12 @@ interface ComparisonData {
   percentChange: number;
 }
 
+export interface TableData {
+  headers: string[];
+  rows: string[][];
+  summary?: { label: string; value: string }[];
+}
+
 export interface FormattedResponse {
   text: string;
   insights: string[];
@@ -310,6 +595,7 @@ export interface FormattedResponse {
     data?: unknown;
     value?: number;
     label?: string;
+    tableData?: TableData;  // Structured table data for consistent rendering
   } | null;
 }
 

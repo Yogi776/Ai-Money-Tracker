@@ -59,6 +59,7 @@ export default function DashboardPage() {
       from: dateRange.from.toISOString(),
       to: dateRange.to.toISOString(),
     }),
+    staleTime: 2 * 60 * 1000, // 2 minutes - summary data updates frequently
   });
 
   const { data: categoriesData, isLoading: categoriesLoading } = useQuery({
@@ -68,22 +69,26 @@ export default function DashboardPage() {
       from: dateRange.from.toISOString(),
       to: dateRange.to.toISOString(),
     }),
+    staleTime: 5 * 60 * 1000, // 5 minutes - categories are relatively stable
   });
 
   // Trends always shows last 12 months regardless of period filter
   const { data: trendsData, isLoading: trendsLoading } = useQuery({
     queryKey: ['trends'],
     queryFn: () => api.getTrends({ interval: 'month' }),
+    staleTime: 10 * 60 * 1000, // 10 minutes - trends change slowly
   });
 
   const { data: forecastData, isLoading: forecastLoading } = useQuery({
     queryKey: ['forecast'],
     queryFn: () => api.getLatestForecast(),
+    staleTime: 10 * 60 * 1000, // 10 minutes - forecasts are computed periodically
   });
 
   const { data: recurringData, isLoading: recurringLoading } = useQuery({
     queryKey: ['recurring'],
     queryFn: () => api.getRecurringRules(),
+    staleTime: 5 * 60 * 1000, // 5 minutes - recurring rules rarely change
   });
 
   // Get transactions for day-of-week analysis
@@ -94,6 +99,7 @@ export default function DashboardPage() {
       from: dateRange.from.toISOString(),
       to: dateRange.to.toISOString(),
     }),
+    staleTime: 60 * 1000, // 1 minute - transactions may be added frequently
   });
 
   // Calculate aggregated totals for the selected period

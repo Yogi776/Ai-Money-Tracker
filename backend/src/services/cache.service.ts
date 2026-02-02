@@ -46,11 +46,14 @@ class CacheService {
    * Get or set a cached value
    * If the value exists in cache, return it
    * Otherwise, execute the function and cache the result
+   * @param key - Cache key
+   * @param fn - Function to execute if cache miss
+   * @param ttlSeconds - Time to live in seconds (default: 300)
    */
   async getOrSet<T>(
     key: string,
-    ttlSeconds: number,
-    fn: () => Promise<T>
+    fn: () => Promise<T>,
+    ttlSeconds: number = 300
   ): Promise<T> {
     const prefixedKey = this.keyPrefix + key;
 
@@ -147,7 +150,7 @@ class CacheService {
 
   /**
    * Delete all keys matching a pattern
-   * Useful for invalidating related cache entries
+   * Uses SCAN instead of KEYS to avoid blocking Redis in production
    */
   async deletePattern(pattern: string): Promise<void> {
     if (!this.isConnected || !this.redisClient) {
@@ -157,10 +160,28 @@ class CacheService {
     const prefixedPattern = this.keyPrefix + pattern;
 
     try {
-      const keys = await this.redisClient.keys(prefixedPattern);
-      if (keys.length > 0) {
-        await this.redisClient.del(keys);
-        logger.debug({ pattern: prefixedPattern, count: keys.length }, 'Cache pattern deleted');
+      // Use SCAN iterator instead of KEYS to avoid blocking Redis
+      let deletedCount = 0;
+      const keysToDelete: string[] = [];
+      
+      for await (const key of this.redisClient.scanIterator({ MATCH: prefixedPattern, COUNT: 100 })) {
+        keysToDelete.push(key);
+        // Delete in batches of 100 to avoid memory issues
+        if (keysToDelete.length >= 100) {
+          await this.redisClient.del(keysToDelete);
+          deletedCount += keysToDelete.length;
+          keysToDelete.length = 0;
+        }
+      }
+      
+      // Delete remaining keys
+      if (keysToDelete.length > 0) {
+        await this.redisClient.del(keysToDelete);
+        deletedCount += keysToDelete.length;
+      }
+      
+      if (deletedCount > 0) {
+        logger.debug({ pattern: prefixedPattern, count: deletedCount }, 'Cache pattern deleted');
       }
     } catch (error) {
       logger.warn({ error, pattern: prefixedPattern }, 'Cache pattern delete failed');
