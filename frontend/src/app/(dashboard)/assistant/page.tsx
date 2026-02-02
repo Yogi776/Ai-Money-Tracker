@@ -1239,20 +1239,16 @@ export default function AssistantPage() {
     },
   });
 
-  // Track which conversation the pending request belongs to
+  // Track which conversation the pending request belongs to (sync check)
   const pendingRequestConversationRef = useRef<string | null>(null);
 
   const sendMessageMutation = useMutation({
     mutationFn: ({ text, conversationId }: { text: string; conversationId: string }) => {
       abortControllerRef.current = new AbortController();
-      setIsGenerating(true);
+      // Note: isGenerating, pendingConversationId, and ref are already set by handleSend
       setWasStopped(false);
       setErrorMessage(null);
       setProcessingStartTime(Date.now());
-      // Lock UI to this conversation during processing
-      setPendingConversationId(conversationId);
-      // Store which conversation this request is for
-      pendingRequestConversationRef.current = conversationId;
       
       // Create a promise with timeout handling (60s for faster feedback)
       const timeoutMs = 60000; // 1 minute max timeout  
@@ -1367,9 +1363,12 @@ export default function AssistantPage() {
 
   const handleSend = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!input.trim() || isGenerating) return;
+    // Block if already processing or no input
+    if (!input.trim() || isGenerating || pendingRequestConversationRef.current) return;
     
     setWasStopped(false);
+    // Set generating state immediately to block UI
+    setIsGenerating(true);
     
     if (!activeConversation) {
       try {
@@ -1378,8 +1377,9 @@ export default function AssistantPage() {
         const result = await api.createConversation();
         const newConversationId = result.conversation.id;
         setActiveConversation(newConversationId);
-        // DON'T invalidate conversations here - wait until response is complete
-        // This prevents sidebar from showing "New conversation" during processing
+        // Set ref immediately to block "New chat" clicks
+        pendingRequestConversationRef.current = newConversationId;
+        setPendingConversationId(newConversationId);
         // Add optimistic message for the new conversation
         queryClient.setQueryData(['messages', newConversationId], {
           messages: [
@@ -1391,6 +1391,9 @@ export default function AssistantPage() {
         return;
       } catch (error) {
         console.error('Failed to create conversation:', error);
+        setIsGenerating(false);
+        pendingRequestConversationRef.current = null;
+        setPendingConversationId(null);
         return;
       }
     }
@@ -1404,7 +1407,9 @@ export default function AssistantPage() {
         const result = await api.createConversation();
         const newConversationId = result.conversation.id;
         setActiveConversation(newConversationId);
-        // DON'T invalidate conversations here - wait until response is complete
+        // Set ref immediately to block "New chat" clicks
+        pendingRequestConversationRef.current = newConversationId;
+        setPendingConversationId(newConversationId);
         // Add optimistic message for the new conversation
         queryClient.setQueryData(['messages', newConversationId], {
           messages: [
@@ -1416,6 +1421,9 @@ export default function AssistantPage() {
         return;
       } catch (error) {
         console.error('Failed to create conversation:', error);
+        setIsGenerating(false);
+        pendingRequestConversationRef.current = null;
+        setPendingConversationId(null);
         return;
       }
     }
@@ -1424,6 +1432,10 @@ export default function AssistantPage() {
     const currentConversationId = activeConversation;
     const savedInput = input;
     setInput('');
+    
+    // Set ref immediately to block "New chat" clicks
+    pendingRequestConversationRef.current = currentConversationId;
+    setPendingConversationId(currentConversationId);
     
     queryClient.setQueryData(['messages', currentConversationId], (old: { messages: Message[] } | undefined) => ({
       messages: [
@@ -1528,11 +1540,12 @@ export default function AssistantPage() {
           {/* New Chat Button - Completely disabled during processing */}
           <button
             onClick={() => {
-              if (pendingConversationId || isGenerating) return; // Block if processing
+              // Use ref for immediate sync check + state for UI
+              if (pendingRequestConversationRef.current || pendingConversationId || isGenerating) return;
               createConversationMutation.mutate();
               setLastResponse(null);
             }}
-            disabled={!!pendingConversationId || isGenerating}
+            disabled={!!pendingConversationId || isGenerating || !!pendingRequestConversationRef.current}
             className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg border transition-colors mb-3 ${
               (pendingConversationId || isGenerating) 
                 ? 'opacity-40 cursor-not-allowed pointer-events-none bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-600' 
@@ -1552,15 +1565,15 @@ export default function AssistantPage() {
               </div>
             ) : (
               conversationsData?.conversations?.map((conv: Conversation) => {
-                const isProcessingThisConv = pendingConversationId === conv.id;
-                const isAnyProcessing = !!pendingConversationId;
+                const isProcessingThisConv = pendingConversationId === conv.id || pendingRequestConversationRef.current === conv.id;
+                const isAnyProcessing = !!pendingConversationId || !!pendingRequestConversationRef.current || isGenerating;
                 const isActive = activeConversation === conv.id;
                 return (
                   <button
                     key={conv.id}
                     onClick={() => {
-                      // Block switching away from processing conversation
-                      if (isAnyProcessing) return;
+                      // Block switching away from processing conversation (use ref for sync check)
+                      if (isAnyProcessing || pendingRequestConversationRef.current) return;
                       setActiveConversation(conv.id);
                       setLastResponse(null); // Clear response when switching
                     }}
