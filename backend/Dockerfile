@@ -3,20 +3,20 @@ FROM node:20-alpine AS builder
 
 WORKDIR /app
 
-# Install dependencies
+# Copy all source files first
 COPY package*.json ./
 COPY prisma ./prisma/
+COPY tsconfig.json ./
+COPY src ./src/
 
-RUN npm ci
+# Install dependencies (skip postinstall for Docker build)
+RUN npm ci --ignore-scripts
 
 # Generate Prisma client
 RUN npx prisma generate
 
-# Copy source code
-COPY . .
-
 # Build TypeScript
-RUN npm run build
+RUN npx tsc
 
 # Production stage
 FROM node:20-alpine AS production
