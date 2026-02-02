@@ -5,7 +5,8 @@
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc",
+    "build": "prisma generate && tsc",
+    "postinstall": "npm run build",
     "start": "node dist/index.js",
     "test": "jest --runInBand --forceExit",
     "test:watch": "jest --watch",
