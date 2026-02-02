@@ -42,9 +42,6 @@ COPY --from=builder /app/package*.json ./
 COPY docker-entrypoint.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
-# Copy infra files for init.sql
-COPY --from=builder /app/../infra/init.sql ./infra/init.sql 2>/dev/null || true
-
 # Set ownership
 RUN chown -R nodejs:nodejs /app
 
