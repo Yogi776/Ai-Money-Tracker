@@ -118,7 +118,7 @@ export class AuthController {
 
   // GET /api/v1/auth/verify-reset-token/:token
   verifyResetToken = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const { token } = req.params;
+    const token = req.params.token as string;
 
     if (!token) {
       throw AppError.badRequest('Reset token is required');

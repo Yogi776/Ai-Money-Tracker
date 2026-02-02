@@ -53,7 +53,7 @@ export class SearchController {
   deleteSavedSearch = asyncHandler(async (req: Request, res: Response): Promise<void> => {
     if (!req.user) throw AppError.unauthorized();
 
-    const { id } = req.params;
+    const id = req.params.id as string;
     await searchService.deleteSavedSearch(req.user.userId, id);
 
     res.json({ message: 'Saved search deleted' });

@@ -36,7 +36,7 @@ router.get('/summary', async (req: Request, res: Response, next: NextFunction) =
 router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = requireAuth(req);
-    const budget = await budgetsService.getBudgetById(userId, req.params.id);
+    const budget = await budgetsService.getBudgetById(userId, req.params.id as string);
     res.json({ budget });
   } catch (error) {
     next(error);
@@ -60,7 +60,7 @@ router.patch('/:id', async (req: Request, res: Response, next: NextFunction) => 
   try {
     const userId = requireAuth(req);
     const input = updateBudgetSchema.parse(req.body);
-    const budget = await budgetsService.updateBudget(userId, req.params.id, input);
+    const budget = await budgetsService.updateBudget(userId, req.params.id as string, input);
     res.json({ budget });
   } catch (error) {
     next(error);
@@ -71,7 +71,7 @@ router.patch('/:id', async (req: Request, res: Response, next: NextFunction) => 
 router.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = requireAuth(req);
-    await budgetsService.deleteBudget(userId, req.params.id);
+    await budgetsService.deleteBudget(userId, req.params.id as string);
     res.status(204).send();
   } catch (error) {
     next(error);

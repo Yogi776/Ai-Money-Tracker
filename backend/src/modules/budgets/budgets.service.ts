@@ -122,7 +122,7 @@ export const budgetsService = {
     });
 
     if (!budget) {
-      throw new AppError('Budget not found', 404);
+      throw AppError.notFound('Budget');
     }
 
     const { start, end } = getPeriodDateRange(budget.period);
@@ -170,7 +170,7 @@ export const budgetsService = {
     });
 
     if (!category) {
-      throw new AppError('Category not found', 404);
+      throw AppError.notFound('Category');
     }
 
     // Check if budget already exists for this category/period
@@ -183,7 +183,7 @@ export const budgetsService = {
     });
 
     if (existing) {
-      throw new AppError('A budget for this category and period already exists', 400);
+      throw AppError.conflict('A budget for this category and period already exists');
     }
 
     const budget = await prisma.categoryBudget.create({
@@ -212,7 +212,7 @@ export const budgetsService = {
     });
 
     if (!budget) {
-      throw new AppError('Budget not found', 404);
+      throw AppError.notFound('Budget');
     }
 
     const updated = await prisma.categoryBudget.update({
@@ -236,7 +236,7 @@ export const budgetsService = {
     });
 
     if (!budget) {
-      throw new AppError('Budget not found', 404);
+      throw AppError.notFound('Budget');
     }
 
     await prisma.categoryBudget.delete({

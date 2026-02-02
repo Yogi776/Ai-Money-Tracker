@@ -339,15 +339,13 @@ export const gamificationService = {
 
   // Get full streak status with expiry warning and milestones
   async getStreakStatus(userId: string) {
-    const streak = await this.getUserStreak(userId);
-    
     // Check and reset weekly freeze if needed
     await this.checkAndResetWeeklyFreeze(userId);
     
     // Check and reset monthly restores if needed
     await this.checkAndResetMonthlyRestores(userId);
     
-    // Refresh streak data after potential resets
+    // Get streak data after potential resets
     const updatedStreak = await this.getUserStreak(userId);
     
     const hoursUntilExpiry = calculateHoursUntilExpiry(updatedStreak.lastActivityDate);
@@ -376,11 +374,11 @@ export const gamificationService = {
     const streak = await this.getUserStreak(userId);
     
     if (streak.streakFreezeAvailable <= 0) {
-      throw new AppError('No streak freeze available. You get 1 free freeze per week.', 400);
+      throw AppError.badRequest('No streak freeze available. You get 1 free freeze per week.');
     }
     
     if (streak.currentStreak === 0) {
-      throw new AppError('No active streak to protect.', 400);
+      throw AppError.badRequest('No active streak to protect.');
     }
     
     const today = new Date();
@@ -391,7 +389,7 @@ export const gamificationService = {
       const freezeDate = new Date(streak.streakFreezeUsedAt);
       freezeDate.setHours(0, 0, 0, 0);
       if (freezeDate.getTime() === today.getTime()) {
-        throw new AppError('Streak freeze already used today.', 400);
+        throw AppError.badRequest('Streak freeze already used today.');
       }
     }
     
@@ -421,7 +419,7 @@ export const gamificationService = {
     
     // Check if restore is allowed (within 24 hours and monthly limit not reached)
     if (!streak.streakLostAt || streak.previousStreak <= 0) {
-      throw new AppError('No streak to restore.', 400);
+      throw AppError.badRequest('No streak to restore.');
     }
     
     const now = new Date();
@@ -429,11 +427,11 @@ export const gamificationService = {
     const hoursSinceLost = (now.getTime() - lostAt.getTime()) / (1000 * 60 * 60);
     
     if (hoursSinceLost > 24) {
-      throw new AppError('Streak cannot be restored. Must be within 24 hours of losing it.', 400);
+      throw AppError.badRequest('Streak cannot be restored. Must be within 24 hours of losing it.');
     }
     
     if (streak.monthlyRestoresUsed >= MAX_MONTHLY_RESTORES) {
-      throw new AppError(`Monthly restore limit reached. You can restore up to ${MAX_MONTHLY_RESTORES} times per month.`, 400);
+      throw AppError.badRequest(`Monthly restore limit reached. You can restore up to ${MAX_MONTHLY_RESTORES} times per month.`);
     }
     
     const today = new Date();

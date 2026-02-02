@@ -343,7 +343,7 @@ export class SearchService {
         userId,
         name: data.name,
         query: data.query,
-        filters: data.filters || null,
+        filters: data.filters ?? undefined,
       },
     });
 
