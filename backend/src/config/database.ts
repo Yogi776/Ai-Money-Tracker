@@ -4,12 +4,15 @@ import { logger } from '../utils/logger.js';
 
 // Extend PrismaClient to add RLS context setting
 const prismaClientSingleton = () => {
-  // Configure connection pool for high concurrency
-  // connection_limit: Max connections in pool (default: num_cpus * 2 + 1)
+  // Configure connection pool for Neon serverless
+  // connection_limit: Max connections in pool (keep low for free tier)
   // pool_timeout: Time to wait for connection (seconds)
+  // connect_timeout: Connection timeout for serverless cold starts
   const connectionUrl = new URL(env.DATABASE_URL);
-  connectionUrl.searchParams.set('connection_limit', String(env.DB_POOL_SIZE)); // Support 100+ users
+  connectionUrl.searchParams.set('connection_limit', String(env.DB_POOL_SIZE));
   connectionUrl.searchParams.set('pool_timeout', String(env.DB_POOL_TIMEOUT));
+  connectionUrl.searchParams.set('connect_timeout', '30'); // Handle cold starts
+  connectionUrl.searchParams.set('pgbouncer', 'true'); // Use Neon's connection pooler
   
   const prisma = new PrismaClient({
     log: isTest

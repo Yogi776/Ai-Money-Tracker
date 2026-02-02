@@ -11,7 +11,7 @@ const envSchema = z.object({
 
   // Database
   DATABASE_URL: z.string().url(),
-  DB_POOL_SIZE: z.string().transform(Number).default('50'),
+  DB_POOL_SIZE: z.string().transform(Number).default('10'), // Lower for Neon free tier
   DB_POOL_TIMEOUT: z.string().transform(Number).default('30'),
 
   // Redis
