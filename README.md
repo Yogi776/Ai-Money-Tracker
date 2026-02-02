@@ -620,15 +620,13 @@ sequenceDiagram
 
 #### Forecast Confidence Levels
 
-```mermaid
-pie showData
-    title Forecast Confidence Factors
-    "Historical Data Quality" : 30
-    "Pattern Consistency" : 25
-    "Recurring Transactions" : 20
-    "Seasonality Match" : 15
-    "Anomaly Absence" : 10
-```
+| Factor | Weight |
+|--------|--------|
+| Historical Data Quality | 30% |
+| Pattern Consistency | 25% |
+| Recurring Transactions | 20% |
+| Seasonality Match | 15% |
+| Anomaly Absence | 10% |
 
 ---
 
