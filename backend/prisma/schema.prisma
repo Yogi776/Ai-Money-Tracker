@@ -7,7 +7,9 @@ generator client {
 datasource db {
   provider   = "postgresql"
   url        = env("DATABASE_URL")
-  extensions = [pgcrypto, uuid_ossp(map: "uuid-ossp"), pg_trgm, vector]
+  // Note: vector extension is optional (for semantic search)
+  // If deploying without pgvector, remove 'vector' from this list
+  extensions = [pgcrypto, uuid_ossp(map: "uuid-ossp"), pg_trgm]
 }
 
 // ============================================================================

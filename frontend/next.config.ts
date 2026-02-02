@@ -1,5 +1,8 @@
 import type { NextConfig } from "next";
 
+// Get API URL from environment variable or default to localhost
+const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4001';
+
 const securityHeaders = [
   // Prevent clickjacking attacks
   {
@@ -41,7 +44,7 @@ const securityHeaders = [
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: https:",
       "font-src 'self' data:",
-      "connect-src 'self' http://localhost:4001 https://api.openai.com",
+      `connect-src 'self' ${apiUrl} https://api.openai.com`,
       "frame-ancestors 'none'",
       "form-action 'self'",
       "base-uri 'self'",
