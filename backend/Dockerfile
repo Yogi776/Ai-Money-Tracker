@@ -63,12 +63,12 @@ WORKDIR /app
 # Install PostgreSQL client and Redis CLI for health checks and setup
 RUN apk add --no-cache postgresql-client redis
 
-# Install dependencies
+# Install dependencies (skip postinstall to avoid build before source is copied)
 COPY package*.json ./
 COPY prisma ./prisma/
 COPY scripts ./scripts/
 
-RUN npm ci
+RUN npm ci --ignore-scripts
 
 # Generate Prisma client
 RUN npx prisma generate
