@@ -309,7 +309,9 @@ export default function RecurringPage() {
                     <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
                       <span>{formatDate(rule.nextRunAt)}</span>
                       {schedulerStatus?.isRunning && (
-                        <Zap className="h-3 w-3 text-emerald-500" title="Will auto-run" />
+                        <span title="Will auto-run">
+                          <Zap className="h-3 w-3 text-emerald-500" />
+                        </span>
                       )}
                     </div>
                   </div>

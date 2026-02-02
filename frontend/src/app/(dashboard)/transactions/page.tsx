@@ -809,7 +809,7 @@ export default function TransactionsPage() {
           )}
 
           {/* Pagination */}
-          {transactionsData?.transactions?.length > 0 && (
+          {(transactionsData?.transactions?.length ?? 0) > 0 && (
             <Pagination
               pagination={paginationInfo}
               onPageChange={setPage}

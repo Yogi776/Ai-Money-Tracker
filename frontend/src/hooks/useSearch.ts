@@ -6,7 +6,7 @@ import { queryKeys, SearchFilters } from '@/lib/query-keys';
 export function useSearch(filters: SearchFilters, enabled = true) {
   return useQuery({
     queryKey: queryKeys.search.results(filters),
-    queryFn: () => api.searchTransactions(filters as SearchParams),
+    queryFn: () => api.search(filters as SearchParams),
     enabled: enabled && Object.keys(filters).length > 0,
   });
 }

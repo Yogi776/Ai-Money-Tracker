@@ -6,7 +6,7 @@ import { api, RecurringRule, CreateRecurringData, RecurringFrequency, Category }
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select } from '@/components/ui/select';
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 import {
   Dialog,
   DialogContent,
@@ -437,20 +437,23 @@ export function RecurringForm({
             <div className="space-y-2">
               <Label htmlFor="type">Type <span className="text-red-500">*</span></Label>
               <Select
-                id="type"
                 value={formData.type || 'expense'}
-                onChange={(e) => {
-                  updateField('type', e.target.value as 'expense' | 'income');
+                onValueChange={(value) => {
+                  updateField('type', value as 'expense' | 'income');
                   updateField('categoryId', ''); // Reset category when type changes
                   setShowAddCategory(false); // Hide add category form when type changes
                   setNewCategoryName('');
                   clearError('categoryId');
                 }}
-                options={[
-                  { value: 'income', label: 'Income' },
-                  { value: 'expense', label: 'Expense' },
-                ]}
-              />
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select type" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="expense">Expense</SelectItem>
+                  <SelectItem value="income">Income</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-2">
               <Label htmlFor="amount">Amount (INR) <span className="text-red-500">*</span></Label>
@@ -544,19 +547,21 @@ export function RecurringForm({
             })()}
             
             <Select
-              id="category"
               value={formData.categoryId || ''}
-              onChange={(e) => {
-                updateField('categoryId', e.target.value);
+              onValueChange={(value) => {
+                updateField('categoryId', value);
                 clearError('categoryId');
               }}
-              options={filteredCategories.map((c) => ({
-                value: c.id,
-                label: c.name,
-              }))}
-              placeholder="Select category"
-              className={errors.categoryId ? 'border-red-500' : ''}
-            />
+            >
+              <SelectTrigger className={errors.categoryId ? 'border-red-500' : ''}>
+                <SelectValue placeholder="Select category" />
+              </SelectTrigger>
+              <SelectContent>
+                {filteredCategories.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {errors.categoryId && (
               <p className="text-sm text-red-500">{errors.categoryId}</p>
             )}
@@ -567,11 +572,18 @@ export function RecurringForm({
             <div className="space-y-2">
               <Label htmlFor="frequency">Frequency <span className="text-red-500">*</span></Label>
               <Select
-                id="frequency"
                 value={formData.frequency || 'monthly'}
-                onChange={(e) => updateField('frequency', e.target.value as RecurringFrequency)}
-                options={FREQUENCY_OPTIONS}
-              />
+                onValueChange={(value) => updateField('frequency', value as RecurringFrequency)}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select frequency" />
+                </SelectTrigger>
+                <SelectContent>
+                  {FREQUENCY_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-2">
               <Label htmlFor="interval">Every N Periods</Label>
@@ -613,15 +625,21 @@ export function RecurringForm({
             <div className="space-y-2">
               <Label htmlFor="dayOfWeek">Day of Week <span className="text-red-500">*</span></Label>
               <Select
-                id="dayOfWeek"
-                value={String(formData.dayOfWeek || '1')}
-                onChange={(e) => {
-                  updateField('dayOfWeek', parseInt(e.target.value));
+                value={String(formData.dayOfWeek ?? '1')}
+                onValueChange={(value) => {
+                  updateField('dayOfWeek', parseInt(value));
                   clearError('dayOfWeek');
                 }}
-                options={DAY_OF_WEEK_OPTIONS}
-                className={errors.dayOfWeek ? 'border-red-500' : ''}
-              />
+              >
+                <SelectTrigger className={errors.dayOfWeek ? 'border-red-500' : ''}>
+                  <SelectValue placeholder="Select day" />
+                </SelectTrigger>
+                <SelectContent>
+                  {DAY_OF_WEEK_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {errors.dayOfWeek && (
                 <p className="text-sm text-red-500">{errors.dayOfWeek}</p>
               )}

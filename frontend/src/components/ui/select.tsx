@@ -60,9 +60,11 @@ const Select: React.FC<SelectProps> = ({
 interface SelectTriggerProps {
   children: React.ReactNode;
   className?: string;
+  id?: string;
+  'aria-label'?: string;
 }
 
-const SelectTrigger: React.FC<SelectTriggerProps> = ({ children, className }) => {
+const SelectTrigger: React.FC<SelectTriggerProps> = ({ children, className, id, 'aria-label': ariaLabel }) => {
   const { open, setOpen } = useSelect();
   const triggerRef = React.useRef<HTMLButtonElement>(null);
 
@@ -70,6 +72,8 @@ const SelectTrigger: React.FC<SelectTriggerProps> = ({ children, className }) =>
     <button
       ref={triggerRef}
       type="button"
+      id={id}
+      aria-label={ariaLabel}
       onClick={() => setOpen(!open)}
       className={cn(
         'flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',

@@ -6,7 +6,7 @@ import { queryKeys } from '@/lib/query-keys';
 export function useCategories(type?: 'expense' | 'income') {
   return useQuery({
     queryKey: queryKeys.categories.list(type),
-    queryFn: () => api.getCategories({ type }),
+    queryFn: () => api.getCategories(type),
   });
 }
 
@@ -34,19 +34,8 @@ export function useCreateCategory() {
   });
 }
 
-// Hook to update a category
-export function useUpdateCategory() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: { name?: string } }) => 
-      api.updateCategory(id, data),
-    onSuccess: () => {
-      // Invalidate all category queries
-      queryClient.invalidateQueries({ queryKey: queryKeys.categories.all });
-    },
-  });
-}
+// Note: updateCategory API not implemented yet
+// export function useUpdateCategory() { ... }
 
 // Hook to delete a category
 export function useDeleteCategory() {

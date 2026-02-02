@@ -1,21 +1,12 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { api, Transaction, CreateTransactionData, UpdateTransactionData } from '@/lib/api';
+import { api, CreateTransactionData, TransactionParams } from '@/lib/api';
 import { queryKeys, TransactionFilters } from '@/lib/query-keys';
 
 // Hook to fetch transactions with optional filters
 export function useTransactions(filters?: TransactionFilters) {
   return useQuery({
     queryKey: queryKeys.transactions.list(filters),
-    queryFn: () => api.getTransactions(filters),
-  });
-}
-
-// Hook to fetch a single transaction
-export function useTransaction(id: string) {
-  return useQuery({
-    queryKey: queryKeys.transactions.detail(id),
-    queryFn: () => api.getTransaction(id),
-    enabled: !!id,
+    queryFn: () => api.getTransactions(filters as TransactionParams),
   });
 }
 
@@ -39,13 +30,11 @@ export function useUpdateTransaction() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: UpdateTransactionData }) => 
+    mutationFn: ({ id, data }: { id: string; data: Partial<CreateTransactionData> }) => 
       api.updateTransaction(id, data),
-    onSuccess: (_, variables) => {
+    onSuccess: () => {
       // Invalidate all transaction queries
       queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
-      // Invalidate the specific transaction
-      queryClient.invalidateQueries({ queryKey: queryKeys.transactions.detail(variables.id) });
       // Also invalidate analytics
       queryClient.invalidateQueries({ queryKey: queryKeys.analytics.all });
     },
