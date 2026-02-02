@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useMemo, useCallback, memo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, Message, Conversation, AIModel, AIModelInfo, AssistantResponse } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
+import { queryKeys } from '@/lib/query-keys';
 import { Button } from '@/components/ui/button';
 import { 
   Send, 
@@ -1188,7 +1189,7 @@ export default function AssistantPage() {
 
   // Fetch available models - cached for 5 minutes (rarely changes)
   const { data: modelsData } = useQuery({
-    queryKey: ['models'],
+    queryKey: queryKeys.assistant.models(),
     queryFn: () => api.getModels(),
     staleTime: 5 * 60 * 1000, // 5 minutes
     gcTime: 10 * 60 * 1000, // 10 minutes
@@ -1196,7 +1197,7 @@ export default function AssistantPage() {
 
   // Fetch conversations - cached for 30 seconds, refetch on reconnect
   const { data: conversationsData, refetch: refetchConversations } = useQuery({
-    queryKey: ['conversations'],
+    queryKey: queryKeys.assistant.conversations(),
     queryFn: () => api.getConversations(),
     staleTime: 30 * 1000, // 30 seconds
     refetchOnWindowFocus: true, // Refetch when user returns to tab
@@ -1206,7 +1207,7 @@ export default function AssistantPage() {
 
   // Fetch messages for active conversation - cached for 1 minute
   const { data: messagesData, isLoading: messagesLoading, refetch: refetchMessages } = useQuery({
-    queryKey: ['messages', activeConversation],
+    queryKey: activeConversation ? queryKeys.assistant.messages(activeConversation) : ['messages', null],
     queryFn: () => activeConversation ? api.getMessages(activeConversation) : Promise.resolve({ messages: [] }),
     enabled: !!activeConversation,
     staleTime: 60 * 1000, // 1 minute
@@ -1225,7 +1226,7 @@ export default function AssistantPage() {
   const createConversationMutation = useMutation({
     mutationFn: () => api.createConversation(),
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.assistant.conversations() });
       setActiveConversation(data.conversation.id);
     },
   });
@@ -1233,7 +1234,7 @@ export default function AssistantPage() {
   const deleteAllConversationsMutation = useMutation({
     mutationFn: () => api.deleteAllConversations(),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.assistant.conversations() });
       setActiveConversation(null);
       setLastResponse(null);
     },
@@ -1272,8 +1273,8 @@ export default function AssistantPage() {
       setLastFailedMessage(null);
       abortControllerRef.current = null;
       // Use the captured conversationId, not activeConversation
-      queryClient.invalidateQueries({ queryKey: ['messages', targetConversationId] });
-      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.assistant.messages(targetConversationId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.assistant.conversations() });
       // If user switched away, switch back to the conversation that got the response
       if (activeConversation !== targetConversationId) {
         setActiveConversation(targetConversationId);
@@ -1289,8 +1290,8 @@ export default function AssistantPage() {
       
       if (error.name === 'AbortError' || error.message.includes('aborted')) {
         setWasStopped(true);
-        queryClient.invalidateQueries({ queryKey: ['messages', targetConversationId] });
-        queryClient.invalidateQueries({ queryKey: ['conversations'] }); // Update sidebar after stop
+        queryClient.invalidateQueries({ queryKey: queryKeys.assistant.messages(targetConversationId) });
+        queryClient.invalidateQueries({ queryKey: queryKeys.assistant.conversations() }); // Update sidebar after stop
         return;
       }
       
@@ -1298,7 +1299,7 @@ export default function AssistantPage() {
         setActiveConversation(null);
         setLastResponse(null);
         setErrorMessage('Conversation not found. Please start a new chat.');
-        queryClient.invalidateQueries({ queryKey: ['conversations'] });
+        queryClient.invalidateQueries({ queryKey: queryKeys.assistant.conversations() });
         return;
       }
       
@@ -1381,7 +1382,7 @@ export default function AssistantPage() {
         pendingRequestConversationRef.current = newConversationId;
         setPendingConversationId(newConversationId);
         // Add optimistic message for the new conversation
-        queryClient.setQueryData(['messages', newConversationId], {
+        queryClient.setQueryData(queryKeys.assistant.messages(newConversationId), {
           messages: [
             { id: 'temp-' + Date.now(), role: 'user', content: savedInput, createdAt: new Date().toISOString() },
           ],
@@ -1411,7 +1412,7 @@ export default function AssistantPage() {
         pendingRequestConversationRef.current = newConversationId;
         setPendingConversationId(newConversationId);
         // Add optimistic message for the new conversation
-        queryClient.setQueryData(['messages', newConversationId], {
+        queryClient.setQueryData(queryKeys.assistant.messages(newConversationId), {
           messages: [
             { id: 'temp-' + Date.now(), role: 'user', content: savedInput, createdAt: new Date().toISOString() },
           ],
@@ -1437,7 +1438,7 @@ export default function AssistantPage() {
     pendingRequestConversationRef.current = currentConversationId;
     setPendingConversationId(currentConversationId);
     
-    queryClient.setQueryData(['messages', currentConversationId], (old: { messages: Message[] } | undefined) => ({
+    queryClient.setQueryData(queryKeys.assistant.messages(currentConversationId), (old: { messages: Message[] } | undefined) => ({
       messages: [
         ...(old?.messages || []),
         { id: 'temp-' + Date.now(), role: 'user', content: savedInput, createdAt: new Date().toISOString() },

@@ -57,8 +57,8 @@ export function createApp(): Express {
           return callback(null, true);
         }
         
-        // Allow localhost for development
-        if (origin.includes('localhost') || origin.includes('127.0.0.1')) {
+        // Allow localhost for development (exact match to prevent subdomain attacks)
+        if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
           return callback(null, true);
         }
         

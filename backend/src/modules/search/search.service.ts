@@ -118,6 +118,7 @@ export class SearchService {
   }
 
   // Full-text search using PostgreSQL tsvector (O(log N) with GIN index)
+  // SECURITY: Uses Prisma.sql parameterized queries to prevent SQL injection
   private async fullTextSearch(
     userId: string,
     searchTerm: string,
@@ -141,26 +142,28 @@ export class SearchService {
       } = filters;
       const offset = (page - 1) * limit;
 
-      // Build WHERE conditions
-      const conditions: string[] = [`t.user_id = '${userId}'::uuid`];
-      conditions.push(`t.search_tsv IS NOT NULL`);
-      conditions.push(`t.search_tsv @@ plainto_tsquery('english', '${searchTerm.replace(/'/g, "''")}')`);
+      // Build WHERE conditions using Prisma.sql for parameterized queries (SQL injection safe)
+      const conditions: Prisma.Sql[] = [
+        Prisma.sql`t.user_id = ${userId}::uuid`,
+        Prisma.sql`t.search_tsv IS NOT NULL`,
+        Prisma.sql`t.search_tsv @@ plainto_tsquery('english', ${searchTerm})`
+      ];
 
-      if (type) conditions.push(`t.type = '${type}'`);
-      if (categoryId) conditions.push(`t.category_id = '${categoryId}'::uuid`);
-      if (minAmount) conditions.push(`t.amount >= ${minAmount}`);
-      if (maxAmount) conditions.push(`t.amount <= ${maxAmount}`);
-      if (from) conditions.push(`t.occurred_at >= '${from}'::timestamptz`);
-      if (to) conditions.push(`t.occurred_at <= '${to}'::timestamptz`);
+      if (type) conditions.push(Prisma.sql`t.type = ${type}`);
+      if (categoryId) conditions.push(Prisma.sql`t.category_id = ${categoryId}::uuid`);
+      if (minAmount !== undefined) conditions.push(Prisma.sql`t.amount >= ${minAmount}`);
+      if (maxAmount !== undefined) conditions.push(Prisma.sql`t.amount <= ${maxAmount}`);
+      if (from) conditions.push(Prisma.sql`t.occurred_at >= ${from}::timestamptz`);
+      if (to) conditions.push(Prisma.sql`t.occurred_at <= ${to}::timestamptz`);
 
-      const whereClause = conditions.join(' AND ');
+      const whereClause = Prisma.join(conditions, ' AND ');
 
-      // Get total count and results in parallel
+      // Get total count and results in parallel using parameterized queries
       const [countResult, searchResults] = await Promise.all([
-        prisma.$queryRawUnsafe<[{ count: bigint }]>(
-          `SELECT COUNT(*) as count FROM transactions t WHERE ${whereClause}`
+        prisma.$queryRaw<[{ count: bigint }]>(
+          Prisma.sql`SELECT COUNT(*) as count FROM transactions t WHERE ${whereClause}`
         ),
-        prisma.$queryRawUnsafe<RawSearchResult[]>(`
+        prisma.$queryRaw<RawSearchResult[]>(Prisma.sql`
           SELECT 
             t.id,
             t.type,
@@ -175,7 +178,7 @@ export class SearchService {
             t.payment_method,
             t.platform,
             t.transaction_mode,
-            ts_rank(t.search_tsv, plainto_tsquery('english', '${searchTerm.replace(/'/g, "''")}')) as rank
+            ts_rank(t.search_tsv, plainto_tsquery('english', ${searchTerm})) as rank
           FROM transactions t
           LEFT JOIN categories c ON t.category_id = c.id
           WHERE ${whereClause}
