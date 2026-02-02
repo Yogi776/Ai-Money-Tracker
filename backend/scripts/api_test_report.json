@@ -1,0 +1,535 @@
+{
+  "timestamp": "2026-02-02T16:12:10.481809",
+  "base_url": "https://ai-money-tracker.onrender.com",
+  "summary": {
+    "total": 58,
+    "passed": 58,
+    "failed": 0,
+    "success_rate": 100.0,
+    "duration_seconds": 75.64
+  },
+  "results": [
+    {
+      "module": "Health",
+      "method": "GET",
+      "endpoint": "/health",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1113,
+      "error": null
+    },
+    {
+      "module": "Health",
+      "method": "GET",
+      "endpoint": "/health/detailed",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 666,
+      "error": null
+    },
+    {
+      "module": "Auth",
+      "method": "POST",
+      "endpoint": "/api/v1/auth/login",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1970,
+      "error": null
+    },
+    {
+      "module": "Auth",
+      "method": "GET",
+      "endpoint": "/api/v1/auth/me",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 899,
+      "error": null
+    },
+    {
+      "module": "Categories",
+      "method": "GET",
+      "endpoint": "/api/v1/categories",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 949,
+      "error": null
+    },
+    {
+      "module": "Categories",
+      "method": "GET",
+      "endpoint": "/api/v1/categories",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 948,
+      "error": null
+    },
+    {
+      "module": "Categories",
+      "method": "POST",
+      "endpoint": "/api/v1/categories",
+      "status": "PASS",
+      "status_code": 201,
+      "duration_ms": 1212,
+      "error": null
+    },
+    {
+      "module": "Categories",
+      "method": "GET",
+      "endpoint": "/api/v1/categories/02d6bf06-795c-485f-9d1e-d9adae077df7",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 947,
+      "error": null
+    },
+    {
+      "module": "Categories",
+      "method": "DELETE",
+      "endpoint": "/api/v1/categories/02d6bf06-795c-485f-9d1e-d9adae077df7",
+      "status": "PASS",
+      "status_code": 204,
+      "duration_ms": 1790,
+      "error": null
+    },
+    {
+      "module": "Transactions",
+      "method": "GET",
+      "endpoint": "/api/v1/transactions",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1361,
+      "error": null
+    },
+    {
+      "module": "Transactions",
+      "method": "GET",
+      "endpoint": "/api/v1/categories",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1068,
+      "error": null
+    },
+    {
+      "module": "Transactions",
+      "method": "POST",
+      "endpoint": "/api/v1/transactions",
+      "status": "PASS",
+      "status_code": 201,
+      "duration_ms": 1599,
+      "error": null
+    },
+    {
+      "module": "Transactions",
+      "method": "GET",
+      "endpoint": "/api/v1/transactions/d8f689e7-9aea-44b5-9d0a-bc47ec3cbde2",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1401,
+      "error": null
+    },
+    {
+      "module": "Transactions",
+      "method": "PATCH",
+      "endpoint": "/api/v1/transactions/d8f689e7-9aea-44b5-9d0a-bc47ec3cbde2",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1519,
+      "error": null
+    },
+    {
+      "module": "Transactions",
+      "method": "DELETE",
+      "endpoint": "/api/v1/transactions/d8f689e7-9aea-44b5-9d0a-bc47ec3cbde2",
+      "status": "PASS",
+      "status_code": 204,
+      "duration_ms": 1178,
+      "error": null
+    },
+    {
+      "module": "Analytics",
+      "method": "GET",
+      "endpoint": "/api/v1/analytics/summary",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 4051,
+      "error": null
+    },
+    {
+      "module": "Analytics",
+      "method": "GET",
+      "endpoint": "/api/v1/analytics/categories",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1483,
+      "error": null
+    },
+    {
+      "module": "Analytics",
+      "method": "GET",
+      "endpoint": "/api/v1/analytics/trends",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1125,
+      "error": null
+    },
+    {
+      "module": "Analytics",
+      "method": "GET",
+      "endpoint": "/api/v1/analytics/top-merchants",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 939,
+      "error": null
+    },
+    {
+      "module": "Budgets",
+      "method": "GET",
+      "endpoint": "/api/v1/budgets",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1671,
+      "error": null
+    },
+    {
+      "module": "Budgets",
+      "method": "GET",
+      "endpoint": "/api/v1/budgets/summary",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1329,
+      "error": null
+    },
+    {
+      "module": "Budgets",
+      "method": "GET",
+      "endpoint": "/api/v1/categories",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 952,
+      "error": null
+    },
+    {
+      "module": "Budgets",
+      "method": "POST",
+      "endpoint": "/api/v1/budgets",
+      "status": "PASS",
+      "status_code": 409,
+      "duration_ms": 1247,
+      "error": null
+    },
+    {
+      "module": "Recurring",
+      "method": "GET",
+      "endpoint": "/api/v1/recurring",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1159,
+      "error": null
+    },
+    {
+      "module": "Recurring",
+      "method": "GET",
+      "endpoint": "/api/v1/recurring/scheduler/status",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 649,
+      "error": null
+    },
+    {
+      "module": "Recurring",
+      "method": "GET",
+      "endpoint": "/api/v1/categories",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 940,
+      "error": null
+    },
+    {
+      "module": "Recurring",
+      "method": "POST",
+      "endpoint": "/api/v1/recurring",
+      "status": "PASS",
+      "status_code": 201,
+      "duration_ms": 1400,
+      "error": null
+    },
+    {
+      "module": "Recurring",
+      "method": "GET",
+      "endpoint": "/api/v1/recurring/f0eecf28-8f71-46d1-8c9a-a6ee24bdb2e0",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 998,
+      "error": null
+    },
+    {
+      "module": "Recurring",
+      "method": "POST",
+      "endpoint": "/api/v1/recurring/f0eecf28-8f71-46d1-8c9a-a6ee24bdb2e0/pause",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1411,
+      "error": null
+    },
+    {
+      "module": "Recurring",
+      "method": "POST",
+      "endpoint": "/api/v1/recurring/f0eecf28-8f71-46d1-8c9a-a6ee24bdb2e0/resume",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1420,
+      "error": null
+    },
+    {
+      "module": "Recurring",
+      "method": "PATCH",
+      "endpoint": "/api/v1/recurring/f0eecf28-8f71-46d1-8c9a-a6ee24bdb2e0",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1409,
+      "error": null
+    },
+    {
+      "module": "Recurring",
+      "method": "DELETE",
+      "endpoint": "/api/v1/recurring/f0eecf28-8f71-46d1-8c9a-a6ee24bdb2e0",
+      "status": "PASS",
+      "status_code": 204,
+      "duration_ms": 1229,
+      "error": null
+    },
+    {
+      "module": "Search",
+      "method": "GET",
+      "endpoint": "/api/v1/search/suggestions",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1580,
+      "error": null
+    },
+    {
+      "module": "Search",
+      "method": "GET",
+      "endpoint": "/api/v1/search",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1030,
+      "error": null
+    },
+    {
+      "module": "Search",
+      "method": "GET",
+      "endpoint": "/api/v1/search/saved",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 899,
+      "error": null
+    },
+    {
+      "module": "Search",
+      "method": "POST",
+      "endpoint": "/api/v1/search/saved",
+      "status": "PASS",
+      "status_code": 201,
+      "duration_ms": 939,
+      "error": null
+    },
+    {
+      "module": "Search",
+      "method": "DELETE",
+      "endpoint": "/api/v1/search/saved/34466f20-5eee-447e-b129-e224ef4ac061",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 949,
+      "error": null
+    },
+    {
+      "module": "Assistant",
+      "method": "GET",
+      "endpoint": "/api/v1/assistant/models",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 609,
+      "error": null
+    },
+    {
+      "module": "Assistant",
+      "method": "GET",
+      "endpoint": "/api/v1/assistant/conversations",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1030,
+      "error": null
+    },
+    {
+      "module": "Assistant",
+      "method": "POST",
+      "endpoint": "/api/v1/assistant/conversations",
+      "status": "PASS",
+      "status_code": 201,
+      "duration_ms": 899,
+      "error": null
+    },
+    {
+      "module": "Assistant",
+      "method": "GET",
+      "endpoint": "/api/v1/assistant/conversations/8990f568-2a9e-454a-b307-11473d736668/messages",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1191,
+      "error": null
+    },
+    {
+      "module": "Assistant",
+      "method": "POST",
+      "endpoint": "/api/v1/assistant/conversations/8990f568-2a9e-454a-b307-11473d736668/message",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 4499,
+      "error": null
+    },
+    {
+      "module": "Assistant",
+      "method": "DELETE",
+      "endpoint": "/api/v1/assistant/conversations/8990f568-2a9e-454a-b307-11473d736668",
+      "status": "PASS",
+      "status_code": 204,
+      "duration_ms": 1229,
+      "error": null
+    },
+    {
+      "module": "Forecast",
+      "method": "GET",
+      "endpoint": "/api/v1/forecast/latest",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 899,
+      "error": null
+    },
+    {
+      "module": "Forecast",
+      "method": "GET",
+      "endpoint": "/api/v1/forecast/insights",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 2161,
+      "error": null
+    },
+    {
+      "module": "Forecast",
+      "method": "GET",
+      "endpoint": "/api/v1/forecast/recommendations",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1824,
+      "error": null
+    },
+    {
+      "module": "Forecast",
+      "method": "GET",
+      "endpoint": "/api/v1/forecast/seasonality",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1060,
+      "error": null
+    },
+    {
+      "module": "Forecast",
+      "method": "GET",
+      "endpoint": "/api/v1/forecast/anomalies",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1209,
+      "error": null
+    },
+    {
+      "module": "Forecast",
+      "method": "GET",
+      "endpoint": "/api/v1/forecast/recurring",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 2029,
+      "error": null
+    },
+    {
+      "module": "Forecast",
+      "method": "GET",
+      "endpoint": "/api/v1/forecast/confidence",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1739,
+      "error": null
+    },
+    {
+      "module": "Forecast",
+      "method": "GET",
+      "endpoint": "/api/v1/forecast/cache-stats",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 619,
+      "error": null
+    },
+    {
+      "module": "Forecast",
+      "method": "POST",
+      "endpoint": "/api/v1/forecast/run",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 660,
+      "error": null
+    },
+    {
+      "module": "Gamification",
+      "method": "GET",
+      "endpoint": "/api/v1/gamification/streak",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1039,
+      "error": null
+    },
+    {
+      "module": "Gamification",
+      "method": "GET",
+      "endpoint": "/api/v1/gamification/streak/status",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1487,
+      "error": null
+    },
+    {
+      "module": "Gamification",
+      "method": "GET",
+      "endpoint": "/api/v1/gamification/badges",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1052,
+      "error": null
+    },
+    {
+      "module": "Gamification",
+      "method": "GET",
+      "endpoint": "/api/v1/gamification/badges/all",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 936,
+      "error": null
+    },
+    {
+      "module": "Gamification",
+      "method": "GET",
+      "endpoint": "/api/v1/gamification/stats",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 1620,
+      "error": null
+    },
+    {
+      "module": "Auth",
+      "method": "POST",
+      "endpoint": "/api/v1/auth/logout",
+      "status": "PASS",
+      "status_code": 200,
+      "duration_ms": 379,
+      "error": null
+    }
+  ]
+}
