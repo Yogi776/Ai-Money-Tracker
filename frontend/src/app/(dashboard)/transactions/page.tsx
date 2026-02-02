@@ -797,8 +797,14 @@ export default function TransactionsPage() {
                               deleteMutation.mutate(tx.id);
                             }
                           }}
+                          disabled={deleteMutation.isPending}
+                          className={deleteMutation.isPending ? 'opacity-50 cursor-not-allowed' : ''}
                         >
-                          <Trash2 className="h-4 w-4" />
+                          {deleteMutation.isPending ? (
+                            <div className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full" />
+                          ) : (
+                            <Trash2 className="h-4 w-4" />
+                          )}
                         </Button>
                       </td>
                     </tr>

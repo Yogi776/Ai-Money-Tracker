@@ -523,7 +523,10 @@ export default function RecurringPage() {
                             size="icon"
                             variant="ghost"
                             onClick={() => setDeleteRule(rule)}
-                            className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                            disabled={deleteMutation.isPending}
+                            className={`text-red-600 hover:text-red-700 hover:bg-red-50 ${
+                              deleteMutation.isPending ? 'opacity-50 cursor-not-allowed' : ''
+                            }`}
                             title="Delete"
                           >
                             <Trash2 className="h-4 w-4" />

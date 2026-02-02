@@ -241,7 +241,7 @@ export class AssistantOrchestrator {
     // Build cache key based on user, query type, and params
     const cacheKey = `assistant:data:${userId}:${queryIntent.type}:${JSON.stringify(queryIntent.params)}`;
     
-    // Try to get cached response (1 minute TTL for assistant queries)
+    // Try to get cached response (5 minute TTL for assistant queries - reduces Neon latency)
     const cachedResponse = await cacheService.getOrSet<OrchestratorResponse>(
       cacheKey,
       async () => {
@@ -258,7 +258,7 @@ export class AssistantOrchestrator {
           suggestions: this.getSuggestions(queryIntent.type),
         };
       },
-      60 // 1 minute cache TTL
+      300 // 5 minute cache TTL (helps with Neon cold starts)
     );
     
     return cachedResponse;
@@ -287,7 +287,7 @@ export class AssistantOrchestrator {
           ],
         };
       },
-      60 // 1 minute cache
+      300 // 5 minute cache (helps with Neon cold starts)
     );
   }
 
@@ -342,7 +342,7 @@ export class AssistantOrchestrator {
           ],
         };
       },
-      60 // 1 minute cache
+      300 // 5 minute cache (helps with Neon cold starts)
     );
   }
 
@@ -376,7 +376,7 @@ export class AssistantOrchestrator {
           ],
         };
       },
-      60 // 1 minute cache
+      300 // 5 minute cache (helps with Neon cold starts)
     );
   }
 

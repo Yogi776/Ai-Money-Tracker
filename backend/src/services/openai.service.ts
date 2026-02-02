@@ -8,6 +8,8 @@ import { goalAgent } from '../modules/assistant/agents/goal-agent.js';
 import { scenarioAgent } from '../modules/assistant/agents/scenario-agent.js';
 import { advisorAgent } from '../modules/assistant/agents/advisor-agent.js';
 import { benchmarkAgent } from '../modules/assistant/agents/benchmark-agent.js';
+import { cacheService } from './cache.service.js';
+import { logger } from '../utils/logger.js';
 
 // Available models for selection
 export const AVAILABLE_MODELS = [
@@ -785,62 +787,73 @@ class OpenAIService {
     args: Record<string, unknown>
   ): Promise<{ data: unknown; type: string; visualizationData?: unknown }> {
     const dateRange = this.periodToDateRange(args.period as string);
+    
+    // Generate cache key for read-only queries (5 minute TTL for fast responses)
+    const cacheKey = `tool:${userId}:${functionName}:${JSON.stringify(args)}`;
+    const TOOL_CACHE_TTL = 300; // 5 minutes - reduces DB load for repeated queries
 
     switch (functionName) {
       case 'get_total_spending': {
-        const intent: QueryIntent = {
-          type: 'total_spent',
-          params: {
-            from: dateRange?.from,
-            to: dateRange?.to,
-            category: args.category as string | undefined,
-          },
-        };
-        const result = await dataAnalystAgent.query(userId, intent);
-        
-        return {
-          data: result,
-          type: 'total',
-          visualizationData: {
-            data: result.data,
-          },
-        };
+        return cacheService.getOrSet(cacheKey, async () => {
+          const intent: QueryIntent = {
+            type: 'total_spent',
+            params: {
+              from: dateRange?.from,
+              to: dateRange?.to,
+              category: args.category as string | undefined,
+            },
+          };
+          const result = await dataAnalystAgent.query(userId, intent);
+          logger.debug({ functionName, cached: false }, 'Tool executed');
+          
+          return {
+            data: result,
+            type: 'total',
+            visualizationData: {
+              data: result.data,
+            },
+          };
+        }, TOOL_CACHE_TTL);
       }
 
       case 'get_category_breakdown': {
-        const intent: QueryIntent = {
-          type: 'category_breakdown',
-          params: {
-            from: dateRange?.from,
-            to: dateRange?.to,
-            type: args.type as 'expense' | 'income' | undefined,
-          },
-        };
-        const result = await dataAnalystAgent.query(userId, intent);
-        
-        return {
-          data: result,
-          type: 'breakdown',
-          visualizationData: {
-            data: result.data,
-          },
-        };
+        return cacheService.getOrSet(cacheKey, async () => {
+          const intent: QueryIntent = {
+            type: 'category_breakdown',
+            params: {
+              from: dateRange?.from,
+              to: dateRange?.to,
+              type: args.type as 'expense' | 'income' | undefined,
+            },
+          };
+          const result = await dataAnalystAgent.query(userId, intent);
+          
+          return {
+            data: result,
+            type: 'breakdown',
+            visualizationData: {
+              data: result.data,
+            },
+          };
+        }, TOOL_CACHE_TTL);
       }
 
       case 'get_spending_trend': {
-        const intent: QueryIntent = {
-          type: 'spending_trend',
-          params: { months: (args.months as number) || 6 },
-        };
-        const result = await dataAnalystAgent.query(userId, intent);
-        
-        return {
-          data: result,
-          type: 'trend',
-          visualizationData: {
-            data: result.data,
-          },
-        };
+        return cacheService.getOrSet(cacheKey, async () => {
+          const intent: QueryIntent = {
+            type: 'spending_trend',
+            params: { months: (args.months as number) || 6 },
+          };
+          const result = await dataAnalystAgent.query(userId, intent);
+          
+          return {
+            data: result,
+            type: 'trend',
+            visualizationData: {
+              data: result.data,
+            },
+          };
+        }, TOOL_CACHE_TTL);
       }
 
       case 'get_top_expenses': {
@@ -906,48 +919,54 @@ class OpenAIService {
       }
 
       case 'analyze_savings': {
-        const analysis = await costSavingAgent.analyzeSavings(userId);
-        
-        return {
-          data: analysis,
-          type: 'savings',
-          visualizationData: {
-            analysis,
-          },
-        };
+        return cacheService.getOrSet(cacheKey, async () => {
+          const analysis = await costSavingAgent.analyzeSavings(userId);
+          
+          return {
+            data: analysis,
+            type: 'savings',
+            visualizationData: {
+              analysis,
+            },
+          };
+        }, TOOL_CACHE_TTL);
       }
 
       case 'create_optimization_plan': {
-        const analysis = await costSavingAgent.analyzeSavings(userId);
-        const plan = costOptimizationAgent.createPlan(analysis);
+        return cacheService.getOrSet(cacheKey, async () => {
+          const analysis = await costSavingAgent.analyzeSavings(userId);
+          const plan = costOptimizationAgent.createPlan(analysis);
         
-        return {
-          data: { analysis, plan },
-          type: 'optimization',
-          visualizationData: {
-            plan,
-          },
-        };
+          return {
+            data: { analysis, plan },
+            type: 'optimization',
+            visualizationData: {
+              plan,
+            },
+          };
+        }, TOOL_CACHE_TTL);
       }
 
       case 'get_forecast': {
-        const forecastAnalysis = await forecastAgent.analyzeForecast(userId, {
-          includeRecommendations: args.include_recommendations !== false,
-          includeRiskAssessment: args.include_risk_assessment !== false,
-          targetMonth: args.target_month as string | undefined,
-        });
-        
-        return {
-          data: forecastAnalysis,
-          type: 'forecast',
-          visualizationData: {
-            forecast: forecastAnalysis.forecast,
-            insights: forecastAnalysis.insights,
-            recommendations: forecastAnalysis.recommendations,
-            riskAssessment: forecastAnalysis.riskAssessment,
-            actionPlan: forecastAnalysis.actionPlan,
-          },
-        };
+        return cacheService.getOrSet(cacheKey, async () => {
+          const forecastAnalysis = await forecastAgent.analyzeForecast(userId, {
+            includeRecommendations: args.include_recommendations !== false,
+            includeRiskAssessment: args.include_risk_assessment !== false,
+            targetMonth: args.target_month as string | undefined,
+          });
+          
+          return {
+            data: forecastAnalysis,
+            type: 'forecast',
+            visualizationData: {
+              forecast: forecastAnalysis.forecast,
+              insights: forecastAnalysis.insights,
+              recommendations: forecastAnalysis.recommendations,
+              riskAssessment: forecastAnalysis.riskAssessment,
+              actionPlan: forecastAnalysis.actionPlan,
+            },
+          };
+        }, TOOL_CACHE_TTL);
       }
 
       case 'get_budget_recommendation': {

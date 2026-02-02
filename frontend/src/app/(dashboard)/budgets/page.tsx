@@ -371,7 +371,7 @@ export default function BudgetsPage() {
       </Dialog>
 
       {/* Delete Confirmation */}
-      <AlertDialog open={!!deletingBudget} onOpenChange={(open) => !open && setDeletingBudget(null)}>
+      <AlertDialog open={!!deletingBudget} onOpenChange={(open) => !open && !deleteMutation.isPending && setDeletingBudget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Budget</AlertDialogTitle>
@@ -381,12 +381,13 @@ export default function BudgetsPage() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleteMutation.isPending}>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => deletingBudget && deleteMutation.mutate(deletingBudget.id)}
-              className="bg-red-500 hover:bg-red-600"
+              disabled={deleteMutation.isPending}
+              className="bg-red-500 hover:bg-red-600 disabled:opacity-50"
             >
-              Delete
+              {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

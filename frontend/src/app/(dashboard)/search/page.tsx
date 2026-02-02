@@ -825,13 +825,20 @@ export default function SearchPage() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-6 w-6 opacity-0 group-hover:opacity-100"
+                          className={`h-6 w-6 opacity-0 group-hover:opacity-100 ${
+                            deleteSavedSearchMutation.isPending ? 'opacity-100' : ''
+                          }`}
                           onClick={(e) => {
                             e.stopPropagation();
                             deleteSavedSearchMutation.mutate(saved.id);
                           }}
+                          disabled={deleteSavedSearchMutation.isPending}
                         >
-                          <Trash2 className="h-3 w-3 text-red-500" />
+                          {deleteSavedSearchMutation.isPending ? (
+                            <div className="animate-spin h-3 w-3 border border-red-500 border-t-transparent rounded-full" />
+                          ) : (
+                            <Trash2 className="h-3 w-3 text-red-500" />
+                          )}
                         </Button>
                       </div>
                     ))}

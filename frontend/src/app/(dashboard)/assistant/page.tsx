@@ -1144,11 +1144,47 @@ export default function AssistantPage() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [wasStopped, setWasStopped] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // Lock state to prevent UI interactions during message processing
+  const [pendingConversationId, setPendingConversationId] = useState<string | null>(null);
+  // Error handling states
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const [lastFailedMessage, setLastFailedMessage] = useState<string | null>(null);
+  // Processing time tracking
+  const [processingStartTime, setProcessingStartTime] = useState<number | null>(null);
+  const [elapsedTime, setElapsedTime] = useState(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const modelSelectorRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const queryClient = useQueryClient();
+
+  // Prevent page navigation during processing
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (isGenerating || pendingConversationId) {
+        e.preventDefault();
+        e.returnValue = 'You have a message being processed. Are you sure you want to leave?';
+        return e.returnValue;
+      }
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isGenerating, pendingConversationId]);
+
+  // Track elapsed time during processing
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+    if (processingStartTime && isGenerating) {
+      interval = setInterval(() => {
+        setElapsedTime(Math.floor((Date.now() - processingStartTime) / 1000));
+      }, 1000);
+    } else {
+      setElapsedTime(0);
+    }
+    return () => clearInterval(interval);
+  }, [processingStartTime, isGenerating]);
 
   // Fetch available models - cached for 5 minutes (rarely changes)
   const { data: modelsData } = useQuery({
@@ -1158,22 +1194,33 @@ export default function AssistantPage() {
     gcTime: 10 * 60 * 1000, // 10 minutes
   });
 
-  // Fetch conversations - cached for 30 seconds
-  const { data: conversationsData } = useQuery({
+  // Fetch conversations - cached for 30 seconds, refetch on reconnect
+  const { data: conversationsData, refetch: refetchConversations } = useQuery({
     queryKey: ['conversations'],
     queryFn: () => api.getConversations(),
     staleTime: 30 * 1000, // 30 seconds
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true, // Refetch when user returns to tab
+    refetchOnReconnect: true, // Refetch on network reconnect
+    retry: 2,
   });
 
   // Fetch messages for active conversation - cached for 1 minute
-  const { data: messagesData, isLoading: messagesLoading } = useQuery({
+  const { data: messagesData, isLoading: messagesLoading, refetch: refetchMessages } = useQuery({
     queryKey: ['messages', activeConversation],
     queryFn: () => activeConversation ? api.getMessages(activeConversation) : Promise.resolve({ messages: [] }),
     enabled: !!activeConversation,
     staleTime: 60 * 1000, // 1 minute
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true, // Refetch when user returns to tab
+    refetchOnReconnect: true,
+    retry: 2,
   });
+
+  // Refetch messages when conversation changes or after processing
+  useEffect(() => {
+    if (activeConversation && !isGenerating) {
+      refetchMessages();
+    }
+  }, [activeConversation, isGenerating, refetchMessages]);
 
   const createConversationMutation = useMutation({
     mutationFn: () => api.createConversation(),
@@ -1197,39 +1244,90 @@ export default function AssistantPage() {
       abortControllerRef.current = new AbortController();
       setIsGenerating(true);
       setWasStopped(false);
-      return api.sendMessage(activeConversation!, text, selectedModel, abortControllerRef.current.signal);
+      setErrorMessage(null);
+      setProcessingStartTime(Date.now());
+      // Lock UI to this conversation during processing
+      setPendingConversationId(activeConversation);
+      
+      // Create a promise with timeout handling
+      const timeoutMs = 120000; // 2 minutes max timeout
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('Request timed out. The server is taking too long to respond.')), timeoutMs);
+      });
+      
+      const apiPromise = api.sendMessage(activeConversation!, text, selectedModel, abortControllerRef.current.signal);
+      
+      return Promise.race([apiPromise, timeoutPromise]);
     },
     onSuccess: (response) => {
       setLastResponse(response);
       setIsGenerating(false);
+      setProcessingStartTime(null);
+      setPendingConversationId(null); // Release lock
+      setErrorMessage(null);
+      setRetryCount(0);
+      setLastFailedMessage(null);
       abortControllerRef.current = null;
       queryClient.invalidateQueries({ queryKey: ['messages', activeConversation] });
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
     },
-    onError: (error: Error) => {
+    onError: (error: Error, variables: string) => {
       setIsGenerating(false);
+      setProcessingStartTime(null);
+      setPendingConversationId(null); // Release lock on error
       abortControllerRef.current = null;
+      
       if (error.name === 'AbortError' || error.message.includes('aborted')) {
         setWasStopped(true);
         queryClient.invalidateQueries({ queryKey: ['messages', activeConversation] });
+        queryClient.invalidateQueries({ queryKey: ['conversations'] }); // Update sidebar after stop
         return;
       }
+      
       if (error.message.includes('404') || error.message.includes('not found')) {
         setActiveConversation(null);
         setLastResponse(null);
+        setErrorMessage('Conversation not found. Please start a new chat.');
         queryClient.invalidateQueries({ queryKey: ['conversations'] });
-        alert('The conversation was not found. Please start a new chat.');
+        return;
+      }
+      
+      // Store failed message for retry
+      setLastFailedMessage(variables);
+      
+      // Set user-friendly error messages
+      if (error.message.includes('timed out')) {
+        setErrorMessage('The request took too long. Please try again or ask a simpler question.');
+      } else if (error.message.includes('network') || error.message.includes('fetch')) {
+        setErrorMessage('Network error. Please check your connection and try again.');
+      } else if (error.message.includes('500') || error.message.includes('server')) {
+        setErrorMessage('Server error. Please wait a moment and try again.');
+      } else {
+        setErrorMessage(error.message || 'Something went wrong. Please try again.');
       }
     },
+    retry: 1, // Auto-retry once on failure
+    retryDelay: 2000, // Wait 2 seconds before retry
   });
 
   const handleStopGeneration = useCallback(() => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       setIsGenerating(false);
+      setProcessingStartTime(null);
+      setPendingConversationId(null); // Release lock when stopped
       setWasStopped(true);
     }
   }, []);
+
+  // Manual retry function
+  const handleRetry = useCallback(() => {
+    if (lastFailedMessage) {
+      setErrorMessage(null);
+      setRetryCount(prev => prev + 1);
+      sendMessageMutation.mutate(lastFailedMessage);
+    }
+  }, [lastFailedMessage, sendMessageMutation]);
 
   // Auto-resize textarea
   useEffect(() => {
@@ -1261,11 +1359,18 @@ export default function AssistantPage() {
     
     if (!activeConversation) {
       try {
-        const result = await api.createConversation();
-        setActiveConversation(result.conversation.id);
-        queryClient.invalidateQueries({ queryKey: ['conversations'] });
         const savedInput = input;
         setInput('');
+        const result = await api.createConversation();
+        setActiveConversation(result.conversation.id);
+        // DON'T invalidate conversations here - wait until response is complete
+        // This prevents sidebar from showing "New conversation" during processing
+        // Add optimistic message for the new conversation
+        queryClient.setQueryData(['messages', result.conversation.id], {
+          messages: [
+            { id: 'temp-' + Date.now(), role: 'user', content: savedInput, createdAt: new Date().toISOString() },
+          ],
+        });
         setLastResponse(null);
         sendMessageMutation.mutate(savedInput);
         return;
@@ -1279,11 +1384,17 @@ export default function AssistantPage() {
     
     if (!conversationExists) {
       try {
-        const result = await api.createConversation();
-        setActiveConversation(result.conversation.id);
-        queryClient.invalidateQueries({ queryKey: ['conversations'] });
         const savedInput = input;
         setInput('');
+        const result = await api.createConversation();
+        setActiveConversation(result.conversation.id);
+        // DON'T invalidate conversations here - wait until response is complete
+        // Add optimistic message for the new conversation
+        queryClient.setQueryData(['messages', result.conversation.id], {
+          messages: [
+            { id: 'temp-' + Date.now(), role: 'user', content: savedInput, createdAt: new Date().toISOString() },
+          ],
+        });
         setLastResponse(null);
         sendMessageMutation.mutate(savedInput);
         return;
@@ -1392,15 +1503,21 @@ export default function AssistantPage() {
   return (
     <div className="h-[calc(100vh-4rem)] flex bg-white dark:bg-slate-950">
       {/* Sidebar */}
-      <div className={`${sidebarCollapsed ? 'w-0' : 'w-64'} flex-shrink-0 transition-all duration-300 overflow-hidden border-r border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900`}>
+      <div className={`${sidebarCollapsed ? 'w-0' : 'w-64'} flex-shrink-0 transition-all duration-300 overflow-hidden border-r border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 relative`}>
         <div className="h-full flex flex-col p-3">
-          {/* New Chat Button */}
+          {/* New Chat Button - Completely disabled during processing */}
           <button
             onClick={() => {
+              if (pendingConversationId || isGenerating) return; // Block if processing
               createConversationMutation.mutate();
               setLastResponse(null);
             }}
-            className="w-full flex items-center gap-3 px-3 py-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors mb-3"
+            disabled={!!pendingConversationId || isGenerating}
+            className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg border transition-colors mb-3 ${
+              (pendingConversationId || isGenerating) 
+                ? 'opacity-40 cursor-not-allowed pointer-events-none bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-600' 
+                : 'hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-700'
+            }`}
           >
             <Plus className="h-4 w-4" />
             <span className="text-sm font-medium">New chat</span>
@@ -1414,20 +1531,35 @@ export default function AssistantPage() {
                 <p className="text-sm">No conversations</p>
               </div>
             ) : (
-              conversationsData?.conversations?.map((conv: Conversation) => (
-                <button
-                  key={conv.id}
-                  onClick={() => setActiveConversation(conv.id)}
-                  className={`w-full group flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left ${
-                    activeConversation === conv.id
-                      ? 'bg-slate-200 dark:bg-slate-700'
-                      : 'hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <MessageSquare className="h-4 w-4 flex-shrink-0 opacity-60" />
-                  <span className="flex-1 truncate text-sm">{conv.title || 'New conversation'}</span>
-                </button>
-              ))
+              conversationsData?.conversations?.map((conv: Conversation) => {
+                const isProcessing = !!(pendingConversationId || isGenerating);
+                const isActive = activeConversation === conv.id;
+                return (
+                  <button
+                    key={conv.id}
+                    onClick={() => {
+                      if (isProcessing) return;
+                      setActiveConversation(conv.id);
+                    }}
+                    disabled={isProcessing && !isActive}
+                    className={`w-full group flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left ${
+                      isActive
+                        ? 'bg-emerald-100 dark:bg-emerald-900/30 border border-emerald-300 dark:border-emerald-700'
+                        : isProcessing 
+                          ? 'opacity-40 cursor-not-allowed pointer-events-none' 
+                          : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <MessageSquare className={`h-4 w-4 flex-shrink-0 ${isActive ? 'text-emerald-600' : 'opacity-60'}`} />
+                    <span className={`flex-1 truncate text-sm ${isActive ? 'font-medium text-emerald-700 dark:text-emerald-300' : ''}`}>
+                      {conv.title || 'New conversation'}
+                    </span>
+                    {isActive && isProcessing && (
+                      <div className="animate-spin h-3 w-3 border-2 border-emerald-500 border-t-transparent rounded-full" />
+                    )}
+                  </button>
+                );
+              })
             )}
           </div>
 
@@ -1436,11 +1568,17 @@ export default function AssistantPage() {
             <div className="pt-3 border-t border-slate-200 dark:border-slate-700">
               <button
                 onClick={() => {
+                  if (pendingConversationId) return; // Block during processing
                   if (confirm('Delete all conversations?')) {
                     deleteAllConversationsMutation.mutate();
                   }
                 }}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950 transition-colors"
+                disabled={!!pendingConversationId || deleteAllConversationsMutation.isPending}
+                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-red-600 transition-colors ${
+                  pendingConversationId || deleteAllConversationsMutation.isPending
+                    ? 'opacity-50 cursor-not-allowed'
+                    : 'hover:bg-red-50 dark:hover:bg-red-950'
+                }`}
               >
                 <Trash2 className="h-4 w-4" />
                 <span className="text-sm">Clear all chats</span>
@@ -1516,7 +1654,9 @@ export default function AssistantPage() {
         {/* Messages Area */}
         <div className="flex-1 overflow-y-auto">
           <div className="max-w-3xl mx-auto px-4 py-6">
-            {!activeConversation || (parsedMessages.length === 0 && !messagesLoading) ? (
+            {/* Show welcome screen only if: no conversation AND not processing */}
+            {(!activeConversation && !isGenerating && !pendingConversationId) || 
+             (parsedMessages.length === 0 && !messagesLoading && !isGenerating && !pendingConversationId) ? (
               /* Welcome Screen */
               <div className="flex flex-col items-center justify-center min-h-[60vh]">
                 <div className="w-16 h-16 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-2xl flex items-center justify-center mb-6 shadow-lg">
@@ -1533,10 +1673,14 @@ export default function AssistantPage() {
                     <button
                       key={prompt.text}
                       onClick={() => {
+                        if (pendingConversationId || isGenerating) return; // Block during processing
                         if (!activeConversation) createConversationMutation.mutate();
                         handleSuggestion(prompt.text);
                       }}
-                      className={`flex items-center gap-3 p-4 rounded-xl border border-slate-200 dark:border-slate-700 transition-all ${prompt.color}`}
+                      disabled={!!pendingConversationId || isGenerating}
+                      className={`flex items-center gap-3 p-4 rounded-xl border border-slate-200 dark:border-slate-700 transition-all ${
+                        pendingConversationId || isGenerating ? 'opacity-50 cursor-not-allowed' : prompt.color
+                      }`}
                     >
                       <span className="text-2xl">{prompt.icon}</span>
                       <span className="text-sm text-left">{prompt.text}</span>
@@ -1615,7 +1759,7 @@ export default function AssistantPage() {
                   );
                 })}
 
-                {/* Loading with Enhanced Typing Indicator */}
+                {/* Loading with Enhanced Typing Indicator and Elapsed Time */}
                 {(sendMessageMutation.isPending || isGenerating) && (
                   <div className="flex gap-4">
                     <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center flex-shrink-0">
@@ -1623,7 +1767,17 @@ export default function AssistantPage() {
                     </div>
                     <div className="flex-1 bg-slate-100 dark:bg-slate-800 rounded-2xl rounded-bl-md px-4 py-3">
                       <div className="flex items-center justify-between">
-                        <TypingIndicator />
+                        <div className="flex items-center gap-3">
+                          <TypingIndicator />
+                          {elapsedTime > 0 && (
+                            <span className="text-xs text-muted-foreground">
+                              {elapsedTime}s
+                              {elapsedTime > 10 && elapsedTime <= 30 && ' - Processing your data...'}
+                              {elapsedTime > 30 && elapsedTime <= 60 && ' - Still working, please wait...'}
+                              {elapsedTime > 60 && ' - Almost there...'}
+                            </span>
+                          )}
+                        </div>
                         <button
                           onClick={handleStopGeneration}
                           className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 rounded-md transition-colors"
@@ -1632,8 +1786,50 @@ export default function AssistantPage() {
                           Stop
                         </button>
                       </div>
+                      {/* Progress indicator for long operations */}
+                      {elapsedTime > 5 && (
+                        <div className="mt-2 mb-2">
+                          <div className="h-1 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                            <div 
+                              className="h-full bg-gradient-to-r from-emerald-500 to-teal-500 rounded-full transition-all duration-1000"
+                              style={{ width: `${Math.min(elapsedTime * 1.5, 95)}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
                       {/* Table skeleton while loading */}
                       <TableSkeleton />
+                    </div>
+                  </div>
+                )}
+
+                {/* Error Message with Retry Option */}
+                {errorMessage && !isGenerating && (
+                  <div className="flex gap-4">
+                    <div className="w-8 h-8 rounded-lg bg-red-100 dark:bg-red-900 flex items-center justify-center flex-shrink-0">
+                      <AlertTriangle className="h-4 w-4 text-red-500" />
+                    </div>
+                    <div className="flex-1 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-2xl rounded-bl-md px-4 py-3">
+                      <p className="text-sm text-red-700 dark:text-red-300 mb-3">{errorMessage}</p>
+                      <div className="flex items-center gap-2">
+                        {lastFailedMessage && (
+                          <button
+                            onClick={handleRetry}
+                            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-red-100 dark:bg-red-900 hover:bg-red-200 dark:hover:bg-red-800 text-red-700 dark:text-red-300 rounded-md transition-colors"
+                          >
+                            <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                              <path d="M1 4v6h6M23 20v-6h-6M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15" />
+                            </svg>
+                            Retry {retryCount > 0 && `(${retryCount})`}
+                          </button>
+                        )}
+                        <button
+                          onClick={() => setErrorMessage(null)}
+                          className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1651,7 +1847,7 @@ export default function AssistantPage() {
                 )}
 
                 {/* Contextual Suggestions - Use response type for smarter suggestions */}
-                {!isGenerating && parsedMessages.length > 0 && (
+                {!isGenerating && !pendingConversationId && parsedMessages.length > 0 && (
                   <div className="flex flex-wrap gap-2 ml-12">
                     {/* Use backend suggestions if available, otherwise use contextual ones */}
                     {(lastResponse?.suggestions && lastResponse.suggestions.length > 0 
