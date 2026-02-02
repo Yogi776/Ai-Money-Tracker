@@ -1,0 +1,1005 @@
+/**
+ * Agent Registry
+ * Centralized configuration for all MCP agents with roles, responsibilities, and boundaries
+ */
+
+// =============================================================================
+// INTERFACES
+// =============================================================================
+
+export interface AgentRole {
+  id: string;
+  name: string;
+  description: string;
+  detailedDescription: string;  // Easy-to-understand explanation
+  analogy: string;              // What this agent is like
+  whenToUse: string[];          // When to use this agent
+  whatItReturns: string[];      // What kind of output to expect
+  responsibilities: string[];
+  boundaries: string[];
+  keywords: string[];
+  keywordWeights: Record<string, number>;
+  toolNames: string[];
+  priority: number;
+  exampleQueries: string[];
+}
+
+export interface ValidationResult {
+  isValid: boolean;
+  confidence: number;
+  reason?: string;
+  suggestedAgent?: string;
+}
+
+// =============================================================================
+// AGENT ROLE DEFINITIONS
+// =============================================================================
+
+export const AGENT_ROLES: AgentRole[] = [
+  // -------------------------------------------------------------------------
+  // 1. DATA ANALYST AGENT
+  // -------------------------------------------------------------------------
+  {
+    id: 'data_analyst',
+    name: 'Data Analyst Agent',
+    description: 'Database Query Specialist - Retrieves and aggregates financial data from transactions',
+    
+    detailedDescription: `
+      The Data Analyst Agent is your personal accountant who looks at your transaction history.
+      
+      Think of it as a calculator that adds up your expenses and organizes them into categories.
+      It answers questions about WHAT you spent, WHERE you spent it, and WHEN you spent it.
+      
+      This agent ONLY deals with PAST data (historical transactions). It tells you facts and 
+      numbers from your actual spending records - nothing more, nothing less.
+      
+      It does NOT give opinions, advice, or predictions. It simply reports the data.
+    `,
+    
+    analogy: 'Like a bank statement that shows exactly where your money went - just facts, no opinions.',
+    
+    whenToUse: [
+      'You want to know how much you spent in a specific time period',
+      'You need a breakdown of spending by category (food, transport, etc.)',
+      'You want to see your largest/biggest expenses',
+      'You want to compare spending between two periods (this month vs last month)',
+      'You need to see spending trends over time',
+    ],
+    
+    whatItReturns: [
+      'Total amounts (e.g., "You spent ₹45,000 last month")',
+      'Category breakdowns with percentages',
+      'Lists of transactions sorted by amount',
+      'Trend data showing spending over time',
+      'Period-over-period comparisons',
+    ],
+    
+    responsibilities: [
+      'Query total spending for any time period',
+      'Generate category-wise spending breakdowns',
+      'Calculate spending trends over time (monthly/weekly)',
+      'Retrieve top/largest expenses',
+      'Compare spending between two time periods',
+      'Filter data by category, date range, or transaction type',
+      'Return raw numbers and statistics',
+    ],
+    boundaries: [
+      'Do NOT provide financial advice or recommendations',
+      'Do NOT predict future spending or create forecasts',
+      'Do NOT suggest ways to save money',
+      'Do NOT create budget plans or optimization strategies',
+      'Do NOT interpret if spending is "good" or "bad"',
+      'Do NOT compare to benchmarks or industry standards',
+      'Do NOT analyze savings opportunities',
+    ],
+    keywords: [
+      'spent', 'spending', 'how much', 'total', 'breakdown', 'category',
+      'trend', 'expenses', 'transactions', 'last month', 'this month',
+      'compare', 'top expenses', 'biggest', 'most expensive',
+    ],
+    keywordWeights: {
+      'how much did i spend': 10,
+      'total spending': 10,
+      'spent': 8,
+      'spending': 7,
+      'breakdown': 9,
+      'category': 6,
+      'trend': 7,
+      'expenses': 6,
+      'transactions': 8,
+      'last month': 5,
+      'this month': 5,
+      'top expenses': 9,
+      'biggest expense': 9,
+      'compare periods': 8,
+    },
+    toolNames: [
+      'get_total_spending',
+      'get_category_breakdown',
+      'get_spending_trend',
+      'get_top_expenses',
+      'compare_periods',
+    ],
+    priority: 1,
+    exampleQueries: [
+      'How much did I spend last month?',
+      'Show my spending breakdown by category',
+      'What were my top 5 expenses?',
+      'Compare this month to last month',
+      'What is my spending trend?',
+    ],
+  },
+
+  // -------------------------------------------------------------------------
+  // 2. COST SAVING AGENT
+  // -------------------------------------------------------------------------
+  {
+    id: 'cost_saving',
+    name: 'Cost Saving Agent',
+    description: 'Savings Opportunity Analyst - Identifies potential areas to reduce spending',
+    
+    detailedDescription: `
+      The Cost Saving Agent is like a detective that finds where your money is leaking.
+      
+      It looks at your spending patterns and identifies areas where you could potentially 
+      save money. It finds recurring subscriptions you might have forgotten, spots unusually 
+      high spending in certain categories, and calculates how much you could save.
+      
+      This agent IDENTIFIES opportunities but does NOT create detailed action plans 
+      (that's the Cost Optimization Agent's job). Think of it as the "finder" - it finds 
+      the problems, but doesn't create the solution roadmap.
+      
+      It ranks opportunities by impact (high/medium/low) so you know which ones matter most.
+    `,
+    
+    analogy: 'Like a money detective who finds all the places where your wallet has holes.',
+    
+    whenToUse: [
+      'You want to know WHERE you can save money',
+      'You want to find forgotten or unnecessary subscriptions',
+      'You want to identify your biggest money drains',
+      'You want to see which categories have the most savings potential',
+      'You want a quick overview of savings opportunities',
+    ],
+    
+    whatItReturns: [
+      'List of savings opportunities with potential amounts',
+      'Subscription analysis showing all recurring charges',
+      'High-spending categories with reduction suggestions',
+      'Priority ranking (high/medium/low impact)',
+      'Total potential monthly/yearly savings',
+    ],
+    
+    responsibilities: [
+      'Analyze spending patterns to find savings opportunities',
+      'Identify high-spending categories with reduction potential',
+      'Detect recurring subscriptions and their costs',
+      'Find unusual or outlier transactions',
+      'Calculate potential savings for each opportunity',
+      'Prioritize suggestions by impact (high/medium/low)',
+      'Calculate financial health score based on spending patterns',
+    ],
+    boundaries: [
+      'Do NOT create detailed budget plans or weekly goals',
+      'Do NOT track or manage savings goals',
+      'Do NOT predict future spending',
+      'Do NOT compare spending to external benchmarks',
+      'Do NOT provide personalized financial advice',
+      'Do NOT simulate what-if scenarios',
+      'Do NOT handle raw data queries (totals, breakdowns)',
+    ],
+    keywords: [
+      'save', 'saving', 'reduce', 'cut', 'opportunities', 'suggestions',
+      'subscriptions', 'unnecessary', 'waste', 'too much spending',
+      'cut down', 'lower expenses',
+    ],
+    keywordWeights: {
+      'how can i save': 10,
+      'save money': 10,
+      'saving opportunities': 10,
+      'reduce spending': 9,
+      'cut expenses': 9,
+      'subscriptions': 7,
+      'unnecessary': 8,
+      'waste': 7,
+      'ways to save': 9,
+      'savings suggestions': 10,
+    },
+    toolNames: ['analyze_savings'],
+    priority: 3,
+    exampleQueries: [
+      'How can I save money?',
+      'Find savings opportunities',
+      'What subscriptions can I cancel?',
+      'Where am I wasting money?',
+      'Show me ways to reduce spending',
+    ],
+  },
+
+  // -------------------------------------------------------------------------
+  // 3. COST OPTIMIZATION AGENT
+  // -------------------------------------------------------------------------
+  {
+    id: 'cost_optimization',
+    name: 'Cost Optimization Agent',
+    description: 'Budget Planner - Creates actionable optimization plans with weekly goals',
+    
+    detailedDescription: `
+      The Cost Optimization Agent is your personal financial coach that creates action plans.
+      
+      Once the Cost Saving Agent has identified WHERE you can save, this agent creates the 
+      HOW - a step-by-step plan with specific goals, timelines, and difficulty ratings.
+      
+      It uses the 50/30/20 budget rule (50% needs, 30% wants, 20% savings) to create 
+      realistic budgets. It breaks down big goals into weekly targets that are easier to follow.
+      
+      Think of it as the "planner" - it takes the problems found by Cost Saving Agent and 
+      creates a roadmap to fix them. It gives you specific actions like "Reduce dining 
+      budget by ₹2,000 this week" instead of vague suggestions.
+    `,
+    
+    analogy: 'Like a fitness trainer who creates a workout plan - specific exercises, sets, reps, and schedule.',
+    
+    whenToUse: [
+      'You want a detailed budget plan with specific targets',
+      'You need weekly goals to follow',
+      'You want step-by-step instructions to save money',
+      'You need a timeline for achieving your savings target',
+      'You want to implement the 50/30/20 budget rule',
+    ],
+    
+    whatItReturns: [
+      'Detailed action plan with specific steps',
+      'Weekly goals with target amounts',
+      'Budget breakdown using 50/30/20 rule',
+      'Difficulty ratings (easy/medium/hard) for each action',
+      'Timeline showing when you\'ll reach your target',
+    ],
+    
+    responsibilities: [
+      'Convert savings suggestions into detailed action items',
+      'Create weekly goals with specific targets',
+      'Generate budget breakdowns using 50/30/20 rule',
+      'Define step-by-step implementation plans',
+      'Set difficulty levels for each action item',
+      'Create timeline for achieving savings targets',
+      'Generate summary of optimization potential',
+    ],
+    boundaries: [
+      'Do NOT analyze raw spending data',
+      'Do NOT identify savings opportunities (Cost Saving Agent does this)',
+      'Do NOT predict future spending',
+      'Do NOT track progress on goals over time',
+      'Do NOT compare to external benchmarks',
+      'Do NOT provide general financial advice',
+      'Do NOT handle affordability checks',
+    ],
+    keywords: [
+      'plan', 'optimize', 'budget', 'weekly', 'goals', 'action',
+      'steps', 'implement', 'strategy', 'create plan', 'budget plan',
+    ],
+    keywordWeights: {
+      'create a plan': 10,
+      'optimization plan': 10,
+      'budget plan': 10,
+      'weekly goals': 9,
+      'action plan': 9,
+      'implement': 7,
+      'strategy': 7,
+      'optimize my': 9,
+      'step by step': 8,
+    },
+    toolNames: ['create_optimization_plan'],
+    priority: 4,
+    exampleQueries: [
+      'Create a budget optimization plan',
+      'Give me weekly savings goals',
+      'What steps should I take to save more?',
+      'Create an action plan for reducing expenses',
+    ],
+  },
+
+  // -------------------------------------------------------------------------
+  // 4. FORECAST AGENT (DATA SCIENTIST)
+  // -------------------------------------------------------------------------
+  {
+    id: 'forecast',
+    name: 'Forecast Agent (Data Scientist)',
+    description: 'Predictive Analytics Specialist - Forecasts future spending using statistical methods',
+    
+    detailedDescription: `
+      The Forecast Agent is like a weather forecaster, but for your money.
+      
+      It uses advanced statistical methods (moving averages, regression, seasonal analysis) 
+      to PREDICT what you will spend in the FUTURE based on your past spending patterns.
+      
+      Unlike the Data Analyst (which tells you what you DID spend), the Forecast Agent 
+      tells you what you WILL spend. It calculates confidence levels (how sure it is) 
+      and identifies trends (is your spending going up, down, or staying stable?).
+      
+      It also detects seasonal patterns - like if you spend more during holidays or 
+      festivals. This helps you prepare for upcoming expenses.
+      
+      Important: This agent PREDICTS but does NOT advise. It tells you "You'll likely 
+      spend ₹50,000 next month" but won't say "You should reduce spending."
+    `,
+    
+    analogy: 'Like a weather forecast that predicts rain - it tells you what\'s coming, not what to do about it.',
+    
+    whenToUse: [
+      'You want to know what you\'ll spend next month',
+      'You need a forecast for the next 3-6 months',
+      'You want to see if your spending is trending up or down',
+      'You want to identify seasonal spending patterns',
+      'You need to plan ahead for upcoming expenses',
+    ],
+    
+    whatItReturns: [
+      'Predicted spending amount for future months',
+      'Confidence level (how sure the prediction is)',
+      'Trend analysis (increasing/decreasing/stable)',
+      'Seasonal patterns detected',
+      'Category-wise forecast breakdown',
+      'Factors influencing the prediction',
+    ],
+    
+    responsibilities: [
+      'Predict next month total spending',
+      'Forecast spending for multiple months ahead (up to 6)',
+      'Calculate prediction confidence levels',
+      'Analyze spending trends (increasing/decreasing/stable)',
+      'Detect seasonal patterns in spending',
+      'Identify anomalies and unusual spending patterns',
+      'Provide forecast breakdown by category',
+      'Calculate confidence intervals for predictions',
+      'Explain factors influencing predictions',
+    ],
+    boundaries: [
+      'Do NOT provide financial advice or recommendations',
+      'Do NOT create budget plans or optimization strategies',
+      'Do NOT track or manage savings goals',
+      'Do NOT compare spending to benchmarks or peers',
+      'Do NOT handle affordability checks',
+      'Do NOT suggest ways to save money',
+      'Do NOT retrieve historical data (Data Analyst does this)',
+    ],
+    keywords: [
+      'forecast', 'predict', 'next month', 'future', 'expect', 'projection',
+      'anticipate', 'will spend', 'coming months', 'quarter', 'next 3 months',
+      'prediction', 'estimated spending',
+    ],
+    keywordWeights: {
+      'forecast': 10,
+      'predict': 10,
+      'next month': 9,
+      'will i spend': 10,
+      'future spending': 10,
+      'coming months': 9,
+      'next 3 months': 10,
+      'next quarter': 9,
+      'projection': 8,
+      'expect to spend': 9,
+      'anticipated': 7,
+    },
+    toolNames: [
+      'get_forecast',
+      'get_multi_month_forecast',
+      'explain_forecast',
+      'get_budget_recommendation',
+    ],
+    priority: 2,
+    exampleQueries: [
+      'What will I spend next month?',
+      'Forecast my spending for the next 3 months',
+      'Predict my future expenses',
+      'What should I expect to spend next quarter?',
+    ],
+  },
+
+  // -------------------------------------------------------------------------
+  // 5. GOAL AGENT
+  // -------------------------------------------------------------------------
+  {
+    id: 'goal',
+    name: 'Goal Agent',
+    description: 'Financial Goal Tracker - Manages savings goals and affordability analysis',
+    
+    detailedDescription: `
+      The Goal Agent is your financial goal keeper - it helps you understand if you can 
+      reach your money targets.
+      
+      It answers two main types of questions:
+      1. AFFORDABILITY: "Can I afford this?" - Checks if a purchase is within your means
+      2. TIME TO GOAL: "How long to save X amount?" - Calculates when you'll reach a target
+      
+      Based on your current savings rate and spending patterns, it calculates realistic 
+      timelines. If you want to buy a ₹50,000 laptop, it will tell you "At your current 
+      savings rate of ₹8,000/month, you'll need about 6 months."
+      
+      It also analyzes how a purchase would impact your existing goals. For example, 
+      if buying something now would delay your vacation fund by 2 months.
+      
+      Note: This agent calculates feasibility but does NOT simulate "what-if" scenarios 
+      (that's Scenario Agent's job) or give advice (that's Advisor Agent's job).
+    `,
+    
+    analogy: 'Like a GPS that tells you how long until you reach your destination - it calculates the time, but doesn\'t change the route.',
+    
+    whenToUse: [
+      'You want to know if you can afford a specific purchase',
+      'You want to know how long it will take to save a certain amount',
+      'You want to check progress toward your savings goals',
+      'You want to see how a purchase affects your other goals',
+      'You need to calculate required monthly savings for a target',
+    ],
+    
+    whatItReturns: [
+      'Affordability verdict (can afford/cannot afford/stretch)',
+      'Time to reach goal (in months/years)',
+      'Required monthly savings amount',
+      'Impact on existing goals',
+      'Alternative purchase options if not affordable',
+      'Goal progress percentage',
+    ],
+    
+    responsibilities: [
+      'Calculate time required to reach savings goals',
+      'Check if user can afford a specific purchase',
+      'Track progress toward financial goals',
+      'Analyze impact of purchases on existing goals',
+      'Calculate required monthly savings for goals',
+      'Project goal completion dates',
+      'Provide affordability recommendations with alternatives',
+    ],
+    boundaries: [
+      'Do NOT forecast future spending (Forecast Agent does this)',
+      'Do NOT compare spending to external benchmarks',
+      'Do NOT create detailed budget or optimization plans',
+      'Do NOT simulate hypothetical what-if scenarios',
+      'Do NOT analyze spending patterns for savings opportunities',
+      'Do NOT provide general financial advice',
+      'Do NOT retrieve raw spending data',
+    ],
+    keywords: [
+      'goal', 'save up', 'afford', 'can i buy', 'how long', 'target',
+      'reach', 'progress', 'purchase', 'buy', 'saving for', 'enough money',
+    ],
+    keywordWeights: {
+      'can i afford': 10,
+      'afford to buy': 10,
+      'how long to save': 10,
+      'save up for': 9,
+      'savings goal': 9,
+      'goal progress': 9,
+      'reach my goal': 8,
+      'enough money for': 9,
+      'able to purchase': 9,
+      'when can i': 8,
+    },
+    toolNames: [
+      'calculate_time_to_goal',
+      'check_affordability',
+      'analyze_goals',
+    ],
+    priority: 3,
+    exampleQueries: [
+      'Can I afford a ₹10,000 purchase?',
+      'How long will it take to save ₹50,000?',
+      'Am I on track for my savings goal?',
+      'When can I afford to buy a laptop?',
+    ],
+  },
+
+  // -------------------------------------------------------------------------
+  // 6. SCENARIO AGENT (WHAT-IF ANALYST)
+  // -------------------------------------------------------------------------
+  {
+    id: 'scenario',
+    name: 'Scenario Agent (What-If Analyst)',
+    description: 'Financial Scenario Simulator - Projects impact of hypothetical spending changes',
+    
+    detailedDescription: `
+      The Scenario Agent is your financial "imagination" tool - it lets you play out 
+      hypothetical situations without actually doing them.
+      
+      Ever wondered "What if I cut my dining expenses by 20%?" or "What happens if I 
+      cancel Netflix and Spotify?" This agent simulates these scenarios and shows you 
+      the potential impact on your finances.
+      
+      It's like a financial playground where you can experiment with different spending 
+      choices safely. It shows before/after comparisons and rates how difficult each 
+      scenario would be to achieve (easy/moderate/challenging).
+      
+      Important distinction:
+      - Goal Agent: "How long to save ₹50,000?" (fixed goal, current habits)
+      - Scenario Agent: "What IF I save ₹5,000 more monthly?" (hypothetical change)
+      
+      This agent SIMULATES but does NOT recommend. It shows what WOULD happen, 
+      not what you SHOULD do.
+    `,
+    
+    analogy: 'Like a flight simulator - you can practice different scenarios safely without real consequences.',
+    
+    whenToUse: [
+      'You want to see what happens IF you make a specific change',
+      'You want to compare different spending reduction scenarios',
+      'You want to know the impact of canceling subscriptions',
+      'You want to see how saving more would affect your goals',
+      'You want to experiment with budget changes before committing',
+    ],
+    
+    whatItReturns: [
+      'Before/after spending comparison',
+      'Monthly and yearly savings from the change',
+      'Feasibility rating (easy/moderate/challenging)',
+      'Impact on savings goals timeline',
+      'Tips for achieving the scenario',
+      'Side-by-side scenario comparison',
+    ],
+    
+    responsibilities: [
+      'Simulate reducing spending in a specific category',
+      'Calculate impact of percentage-based reductions',
+      'Project results of canceling subscriptions',
+      'Simulate adding extra monthly savings',
+      'Compare multiple scenarios side-by-side',
+      'Calculate feasibility rating (easy/moderate/challenging)',
+      'Provide tips for achieving each scenario',
+      'Show before/after spending comparisons',
+    ],
+    boundaries: [
+      'Do NOT provide recommendations on which scenario to choose',
+      'Do NOT track actual spending or real transactions',
+      'Do NOT forecast future spending without modifications',
+      'Do NOT create implementation plans or action items',
+      'Do NOT compare to external benchmarks',
+      'Do NOT manage or track savings goals',
+      'Do NOT provide general financial advice',
+    ],
+    keywords: [
+      'what if', 'what happens', 'if i reduce', 'if i cut', 'if i cancel',
+      'if i save', 'simulate', 'scenario', 'impact', 'hypothetical',
+    ],
+    keywordWeights: {
+      'what if': 10,
+      'what happens if': 10,
+      'if i reduce': 10,
+      'if i cut': 9,
+      'if i cancel': 9,
+      'if i save': 8,
+      'simulate': 9,
+      'scenario': 8,
+      'what would happen': 10,
+      'impact of': 7,
+    },
+    toolNames: [
+      'simulate_scenario',
+      'simulate_savings_goal',
+    ],
+    priority: 4,
+    exampleQueries: [
+      'What if I reduce dining by 20%?',
+      'What happens if I cancel my subscriptions?',
+      'If I save ₹5,000 more per month, when can I reach ₹100,000?',
+      'Simulate cutting entertainment expenses',
+    ],
+  },
+
+  // -------------------------------------------------------------------------
+  // 7. ADVISOR AGENT (FINANCIAL ADVISOR)
+  // -------------------------------------------------------------------------
+  {
+    id: 'advisor',
+    name: 'Advisor Agent (Financial Advisor)',
+    description: 'Personal Financial Advisor - Provides comprehensive financial guidance and health assessment',
+    
+    detailedDescription: `
+      The Advisor Agent is your personal financial doctor - it assesses your overall 
+      financial health and gives personalized advice.
+      
+      Unlike other agents that focus on specific tasks (data, forecasts, scenarios), 
+      the Advisor takes a HOLISTIC view of your finances. It calculates a financial 
+      health score (0-100) based on multiple factors like savings rate, emergency fund, 
+      debt levels, and spending patterns.
+      
+      It provides RECOMMENDATIONS and ADVICE - something other agents don't do. 
+      Questions like "Should I focus on savings or paying debt?" or "What should my 
+      emergency fund be?" are perfect for this agent.
+      
+      Think of it as the wise friend who gives you honest financial guidance based on 
+      your complete financial picture. It identifies quick wins (easy improvements) 
+      and long-term strategies.
+      
+      Note: This agent gives GENERAL advice. For specific data queries, forecasts, 
+      or simulations, use the specialized agents.
+    `,
+    
+    analogy: 'Like a doctor who gives you an overall health checkup and prescribes a treatment plan.',
+    
+    whenToUse: [
+      'You want an overall assessment of your financial health',
+      'You want personalized financial advice',
+      'You want to know what your emergency fund should be',
+      'You need help deciding between savings vs debt payoff',
+      'You want comprehensive guidance on improving finances',
+    ],
+    
+    whatItReturns: [
+      'Financial health score (0-100) with grade',
+      'Emergency fund recommendation based on your expenses',
+      'Personalized advice ranked by priority',
+      'Quick wins for immediate improvement',
+      'Long-term financial goals suggestions',
+      'Comprehensive assessment with actionable items',
+    ],
+    
+    responsibilities: [
+      'Calculate overall financial health score (0-100)',
+      'Provide emergency fund recommendations',
+      'Analyze subscriptions and recommend actions',
+      'Give personalized advice on savings, spending, and debt',
+      'Create comprehensive financial assessments',
+      'Identify quick wins for financial improvement',
+      'Suggest long-term financial goals',
+      'Evaluate budget using 50/30/20 rule',
+    ],
+    boundaries: [
+      'Do NOT handle raw data queries (totals, breakdowns)',
+      'Do NOT simulate what-if scenarios',
+      'Do NOT predict future spending amounts',
+      'Do NOT compare to external peer averages or benchmarks',
+      'Do NOT track specific savings goals progress',
+      'Do NOT create detailed weekly action plans',
+      'Do NOT analyze individual transactions',
+    ],
+    keywords: [
+      'advice', 'recommend', 'should i', 'financial health', 'emergency fund',
+      'suggestions', 'guidance', 'help me', 'what do you think', 'advise',
+    ],
+    keywordWeights: {
+      'financial advice': 10,
+      'financial health': 10,
+      'health score': 10,
+      'emergency fund': 9,
+      'should i': 8,
+      'recommend': 7,
+      'advise me': 9,
+      'guidance': 7,
+      'what should my': 8,
+      'help me with': 6,
+    },
+    toolNames: [
+      'get_financial_health',
+      'get_emergency_fund_advice',
+      'get_personalized_advice',
+      'get_comprehensive_advice',
+    ],
+    priority: 5,
+    exampleQueries: [
+      'Give me financial advice',
+      'What is my financial health score?',
+      'What should my emergency fund be?',
+      'Should I focus on savings or paying debt?',
+    ],
+  },
+
+  // -------------------------------------------------------------------------
+  // 8. BENCHMARK AGENT
+  // -------------------------------------------------------------------------
+  {
+    id: 'benchmark',
+    name: 'Benchmark Agent',
+    description: 'Spending Benchmark Analyst - Compares spending to industry standards and averages',
+    
+    detailedDescription: `
+      The Benchmark Agent is your comparison expert - it tells you how your spending 
+      stacks up against industry standards and averages.
+      
+      Ever wondered "Am I spending too much on food?" or "Is my savings rate normal?" 
+      This agent compares YOUR spending to established benchmarks and averages to give 
+      you context for your numbers.
+      
+      It uses standards like the 50/30/20 rule (50% needs, 30% wants, 20% savings) and 
+      industry benchmarks to rate your spending in each category. Ratings include:
+      - Excellent: Below average (you're doing great!)
+      - Good: Around average
+      - High: Above average (room for improvement)
+      - Very High: Significantly above average (concern area)
+      
+      Important: This agent COMPARES but does NOT advise. It tells you "Your food 
+      spending is 30% above average" but won't say "You should reduce it." For advice, 
+      use the Advisor Agent.
+    `,
+    
+    analogy: 'Like a report card that shows how you compare to the class average - it gives grades, not tutoring.',
+    
+    whenToUse: [
+      'You want to know if you\'re spending too much in a category',
+      'You want to compare your spending to industry averages',
+      'You want to know what a "reasonable" budget looks like',
+      'You want to see how your savings rate compares to recommended targets',
+      'You want a reality check on your spending habits',
+    ],
+    
+    whatItReturns: [
+      'Comparison to industry benchmarks',
+      'Rating for each category (excellent/good/high/very_high)',
+      'Percentile ranking (e.g., "You spend more than 70% of people")',
+      'Recommended budget amounts based on income',
+      'Areas of overspending vs standards',
+      'Savings rate comparison to targets',
+    ],
+    
+    responsibilities: [
+      'Compare category spending to industry benchmarks',
+      'Evaluate spending against 50/30/20 rule',
+      'Calculate savings rate and compare to recommended targets',
+      'Identify areas of overspending vs standards',
+      'Provide reasonable budget recommendations by category',
+      'Show percentile rankings for spending categories',
+      'Rate categories as excellent/good/high/very_high',
+    ],
+    boundaries: [
+      'Do NOT provide personalized financial advice',
+      'Do NOT create budget plans or action items',
+      'Do NOT track savings goals',
+      'Do NOT simulate what-if scenarios',
+      'Do NOT forecast future spending',
+      'Do NOT retrieve raw transaction data',
+      'Do NOT recommend specific actions to take',
+    ],
+    keywords: [
+      'compare', 'benchmark', 'average', 'too much', 'reasonable', 'normal',
+      'others', 'standard', 'typical', 'am i spending', 'how do i compare',
+    ],
+    keywordWeights: {
+      'am i spending too much': 10,
+      'spending too much': 10,
+      'compare to': 9,
+      'benchmark': 10,
+      'average spending': 9,
+      'reasonable budget': 9,
+      'how do i compare': 10,
+      'normal to spend': 9,
+      'typical': 7,
+      'others spend': 8,
+    },
+    toolNames: [
+      'compare_to_benchmarks',
+      'get_category_benchmark',
+      'get_savings_rate_benchmark',
+      'get_reasonable_budget',
+    ],
+    priority: 5,
+    exampleQueries: [
+      'Am I spending too much on food?',
+      'How does my spending compare to others?',
+      'What is a reasonable entertainment budget?',
+      'Is my savings rate good?',
+    ],
+  },
+
+  // -------------------------------------------------------------------------
+  // 9. FINANCE ASSISTANT AGENT
+  // -------------------------------------------------------------------------
+  {
+    id: 'finance_assistant',
+    name: 'Finance Assistant Agent',
+    description: 'Response Formatter - Presents data in user-friendly format with visualizations',
+    
+    detailedDescription: `
+      The Finance Assistant Agent is the "presenter" of the system - it takes data 
+      from other agents and presents it in a user-friendly, visually appealing way.
+      
+      This is an INTERNAL agent that works behind the scenes. When you ask a question, 
+      other agents (Data Analyst, Forecast, etc.) gather the information, and this 
+      agent helps format it nicely with:
+      - Clear summaries and explanations
+      - Visual elements like emojis and formatting
+      - Charts and graphs for data visualization
+      - Context that makes numbers meaningful
+      - Follow-up question suggestions
+      
+      You won't directly interact with this agent - it's like the makeup artist 
+      who makes everything look good before it reaches you.
+      
+      Note: This agent has NO direct tools and is NOT triggered by user queries. 
+      It's purely a formatting and presentation layer.
+    `,
+    
+    analogy: 'Like a news anchor who presents information in an engaging, understandable way.',
+    
+    whenToUse: [
+      'This agent works automatically in the background',
+      'You don\'t need to call this agent directly',
+      'It enhances the output from other agents',
+    ],
+    
+    whatItReturns: [
+      'Formatted text with clear structure',
+      'Visual enhancements (emojis, bullet points)',
+      'Charts and graphs when applicable',
+      'Follow-up question suggestions',
+      'Context and explanations for data',
+    ],
+    
+    responsibilities: [
+      'Format raw data into readable responses',
+      'Add visual elements (emojis, formatting)',
+      'Generate insights from query results',
+      'Create data visualizations (charts, graphs)',
+      'Provide context for numbers',
+      'Generate follow-up suggestions',
+    ],
+    boundaries: [
+      'Do NOT query or analyze raw data directly',
+      'Do NOT make financial recommendations',
+      'Do NOT predict future spending',
+      'Do NOT track goals',
+      'Do NOT compare to benchmarks',
+      'Do NOT simulate scenarios',
+      'Do NOT provide advice',
+    ],
+    keywords: [], // Internal agent - not directly triggered
+    keywordWeights: {},
+    toolNames: [], // No direct OpenAI tools
+    priority: 10, // Lowest priority - used internally
+    exampleQueries: [], // Not directly queried
+  },
+];
+
+// =============================================================================
+// HELPER FUNCTIONS
+// =============================================================================
+
+/**
+ * Get agent role by ID
+ */
+export function getAgentById(agentId: string): AgentRole | undefined {
+  return AGENT_ROLES.find(agent => agent.id === agentId);
+}
+
+/**
+ * Get agent by tool name
+ */
+export function getAgentByToolName(toolName: string): AgentRole | undefined {
+  return AGENT_ROLES.find(agent => agent.toolNames.includes(toolName));
+}
+
+/**
+ * Get all active agents (excluding internal ones)
+ */
+export function getActiveAgents(): AgentRole[] {
+  return AGENT_ROLES.filter(agent => agent.priority < 10);
+}
+
+/**
+ * Validate if a query is within agent's scope
+ */
+export function validateAgentScope(agentId: string, query: string): ValidationResult {
+  const agent = getAgentById(agentId);
+  if (!agent) {
+    return { isValid: false, confidence: 0, reason: 'Agent not found' };
+  }
+
+  const lowerQuery = query.toLowerCase();
+  
+  // Calculate match score based on keywords
+  let matchScore = 0;
+  for (const [keyword, weight] of Object.entries(agent.keywordWeights)) {
+    if (lowerQuery.includes(keyword.toLowerCase())) {
+      matchScore += weight;
+    }
+  }
+
+  // Check for boundary violations
+  const boundaryViolations = checkBoundaryViolations(agent, lowerQuery);
+  
+  if (boundaryViolations.length > 0) {
+    const suggestedAgent = findBetterAgent(lowerQuery, agentId);
+    return {
+      isValid: false,
+      confidence: matchScore,
+      reason: boundaryViolations[0],
+      suggestedAgent,
+    };
+  }
+
+  return {
+    isValid: matchScore > 0,
+    confidence: matchScore,
+  };
+}
+
+/**
+ * Check if query violates agent boundaries
+ */
+function checkBoundaryViolations(agent: AgentRole, query: string): string[] {
+  const violations: string[] = [];
+  
+  // Define boundary violation patterns for each agent
+  const boundaryPatterns: Record<string, { pattern: RegExp; message: string }[]> = {
+    data_analyst: [
+      { pattern: /(?:should i|advice|recommend|suggest)/i, message: 'This agent cannot provide advice' },
+      { pattern: /(?:predict|forecast|next month|will spend)/i, message: 'Use Forecast Agent for predictions' },
+    ],
+    cost_saving: [
+      { pattern: /(?:create.*plan|weekly goal|action plan)/i, message: 'Use Cost Optimization Agent for plans' },
+      { pattern: /(?:forecast|predict)/i, message: 'Use Forecast Agent for predictions' },
+    ],
+    forecast: [
+      { pattern: /(?:how much did|total spent|breakdown)/i, message: 'Use Data Analyst for historical data' },
+      { pattern: /(?:save money|savings opportunity)/i, message: 'Use Cost Saving Agent for savings analysis' },
+    ],
+    goal: [
+      { pattern: /(?:forecast|predict|will spend)/i, message: 'Use Forecast Agent for predictions' },
+      { pattern: /(?:compare.*benchmark|average)/i, message: 'Use Benchmark Agent for comparisons' },
+    ],
+    scenario: [
+      { pattern: /(?:advice|recommend|should i)/i, message: 'Use Advisor Agent for recommendations' },
+      { pattern: /(?:how much did|total)/i, message: 'Use Data Analyst for actual spending data' },
+    ],
+    advisor: [
+      { pattern: /(?:what if|simulate)/i, message: 'Use Scenario Agent for simulations' },
+      { pattern: /(?:forecast|predict)/i, message: 'Use Forecast Agent for predictions' },
+    ],
+    benchmark: [
+      { pattern: /(?:advice|recommend|should i)/i, message: 'Use Advisor Agent for advice' },
+      { pattern: /(?:create.*plan|action)/i, message: 'Use Cost Optimization Agent for plans' },
+    ],
+  };
+
+  const patterns = boundaryPatterns[agent.id] || [];
+  for (const { pattern, message } of patterns) {
+    if (pattern.test(query)) {
+      violations.push(message);
+    }
+  }
+
+  return violations;
+}
+
+/**
+ * Find a better matching agent for the query
+ */
+function findBetterAgent(query: string, excludeAgentId: string): string | undefined {
+  let bestAgent: string | undefined;
+  let bestScore = 0;
+
+  for (const agent of AGENT_ROLES) {
+    if (agent.id === excludeAgentId || agent.priority >= 10) continue;
+
+    let score = 0;
+    for (const [keyword, weight] of Object.entries(agent.keywordWeights)) {
+      if (query.includes(keyword.toLowerCase())) {
+        score += weight;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestAgent = agent.id;
+    }
+  }
+
+  return bestAgent;
+}
+
+/**
+ * Get agent selection prompt for OpenAI
+ */
+export function getAgentSelectionPrompt(): string {
+  let prompt = '## Agent Selection Rules\n\n';
+  prompt += 'When selecting tools, match the user query to the correct agent:\n\n';
+
+  for (const agent of getActiveAgents()) {
+    prompt += `### ${agent.name}\n`;
+    prompt += `**Role:** ${agent.description}\n`;
+    prompt += `**Use for:** ${agent.responsibilities.slice(0, 3).join(', ')}\n`;
+    prompt += `**DO NOT use for:** ${agent.boundaries.slice(0, 2).join(', ')}\n`;
+    prompt += `**Tools:** ${agent.toolNames.join(', ') || 'Internal only'}\n`;
+    prompt += `**Example queries:** ${agent.exampleQueries.slice(0, 2).join(', ')}\n\n`;
+  }
+
+  return prompt;
+}

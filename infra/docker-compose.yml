@@ -1,0 +1,72 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: money-tracker-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-moneytracker}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-moneytracker_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-moneytracker}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-moneytracker} -d ${POSTGRES_DB:-moneytracker}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - money-tracker-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: money-tracker-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - money-tracker-network
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: money-tracker-backend
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://${POSTGRES_USER:-moneytracker}:${POSTGRES_PASSWORD:-moneytracker_secret}@postgres:5432/${POSTGRES_DB:-moneytracker}?schema=public
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-your-super-secret-jwt-key-change-in-production}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      PORT: 4000
+    ports:
+      - "4000:4000"
+    volumes:
+      - ../backend/src:/app/src:ro
+      - ../backend/prisma:/app/prisma:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - money-tracker-network
+    command: npm run dev
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  money-tracker-network:
+    driver: bridge

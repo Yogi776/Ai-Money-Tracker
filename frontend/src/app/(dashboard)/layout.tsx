@@ -1,0 +1,231 @@
+'use client';
+
+import { useAuth } from '@/lib/auth-context';
+import { useRouter, usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/lib/api';
+import { Button } from '@/components/ui/button';
+import { 
+  LayoutDashboard, 
+  Receipt, 
+  Calendar, 
+  Search, 
+  MessageSquare,
+  LogOut,
+  Menu,
+  X,
+  User,
+  ChevronDown,
+  Plus,
+  Wallet,
+  Flame,
+  Hourglass
+} from 'lucide-react';
+import { QuickAddModal } from '@/components/quick-add-modal';
+import { OnboardingTour } from '@/components/onboarding-tour';
+import { StreakModal } from '@/components/streak-modal';
+
+const navItems = [
+  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/transactions', label: 'Daily Expense', icon: Receipt },
+  { href: '/budgets', label: 'Budgets', icon: Wallet },
+  { href: '/recurring', label: 'Recurring', icon: Calendar },
+  { href: '/search', label: 'Search', icon: Search },
+  { href: '/assistant', label: 'AI Assistant', icon: MessageSquare },
+];
+
+export default function DashboardLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const { user, loading, logout } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [streakModalOpen, setStreakModalOpen] = useState(false);
+
+  // Fetch streak status - wait for user to be fully loaded
+  const { data: streakData } = useQuery({
+    queryKey: ['streak-status', user?.id],
+    queryFn: () => api.getStreakStatus(),
+    enabled: !!user && !loading,
+    refetchInterval: 60000, // Refresh every minute to update expiry timer
+    retry: 2,
+    retryDelay: 1000,
+    staleTime: 30000, // Cache for 30 seconds
+  });
+
+  useEffect(() => {
+    if (!loading && !user) {
+      router.push('/login');
+    }
+  }, [user, loading, router]);
+
+  if (loading || !user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+      </div>
+    );
+  }
+
+  const handleLogout = async () => {
+    await logout();
+    router.push('/');
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      {/* Top Header Bar */}
+      <header className="fixed top-0 left-0 right-0 h-14 bg-background border-b z-50 flex items-center justify-between px-4">
+        {/* Left: Mobile menu + Logo + Streak */}
+        <div className="flex items-center gap-3">
+          <button
+            className="lg:hidden p-2 hover:bg-accent rounded-md"
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+          >
+            {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
+          <Link href="/dashboard" className="font-bold text-lg">
+            Money Tracker
+          </Link>
+          
+          {/* Streak Display */}
+          {streakData && (
+            <button
+              onClick={() => setStreakModalOpen(true)}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full transition-all hover:scale-105 cursor-pointer ${
+                streakData.isExpiring
+                  ? 'bg-gradient-to-r from-yellow-500/20 to-orange-500/20 border border-yellow-500/50'
+                  : streakData.currentStreak > 0
+                  ? 'bg-gradient-to-r from-orange-500/10 to-red-500/10'
+                  : 'bg-muted/50'
+              }`}
+            >
+              <Flame className={`h-4 w-4 ${streakData.currentStreak > 0 ? 'text-orange-500' : 'text-muted-foreground'}`} />
+              <span className={`font-bold text-sm ${streakData.currentStreak > 0 ? 'text-orange-600' : 'text-muted-foreground'}`}>
+                {streakData.currentStreak}
+              </span>
+              {streakData.isExpiring && (
+                <Hourglass className="h-3.5 w-3.5 text-yellow-500 animate-pulse" />
+              )}
+              {streakData.milestone?.current?.special && (
+                <span className="text-xs">{streakData.milestone.current.icon}</span>
+              )}
+              {streakData.canRestore && (
+                <span className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
+              )}
+            </button>
+          )}
+        </div>
+
+        {/* Right: User Menu */}
+        <div className="relative">
+          <button
+            onClick={() => setUserMenuOpen(!userMenuOpen)}
+            className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-accent transition-colors"
+          >
+            <div className="w-8 h-8 bg-primary/10 rounded-full flex items-center justify-center">
+              <User size={16} className="text-primary" />
+            </div>
+            <span className="hidden sm:block text-sm font-medium max-w-[150px] truncate">
+              {user.email}
+            </span>
+            <ChevronDown size={16} className={`transition-transform ${userMenuOpen ? 'rotate-180' : ''}`} />
+          </button>
+
+          {/* User Dropdown Menu */}
+          {userMenuOpen && (
+            <>
+              <div 
+                className="fixed inset-0 z-40" 
+                onClick={() => setUserMenuOpen(false)}
+              />
+              <div className="absolute right-0 top-full mt-2 w-56 bg-background border rounded-lg shadow-lg z-50 py-2">
+                <div className="px-4 py-2 border-b">
+                  <p className="text-sm font-medium truncate">{user.email}</p>
+                  <p className="text-xs text-muted-foreground">Signed in</p>
+                </div>
+                <button
+                  onClick={handleLogout}
+                  className="w-full flex items-center gap-3 px-4 py-2 text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                >
+                  <LogOut size={16} />
+                  Sign out
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </header>
+
+      <div className="flex flex-1 pt-14">
+        {/* Sidebar */}
+        <aside
+          className={`fixed lg:static inset-y-0 left-0 z-40 w-64 bg-card border-r transform transition-transform duration-200 ease-in-out pt-14 lg:pt-0 ${
+            sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+          }`}
+        >
+          <div className="flex flex-col h-full">
+            <nav className="flex-1 px-4 py-4">
+              <ul className="space-y-1">
+                {navItems.map((item) => (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
+                        pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href))
+                          ? 'bg-primary text-primary-foreground font-medium'
+                          : 'hover:bg-accent'
+                      }`}
+                      onClick={() => setSidebarOpen(false)}
+                    >
+                      <item.icon size={20} />
+                      <span>{item.label}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          </div>
+        </aside>
+
+        {/* Main content */}
+        <main className="flex-1 lg:ml-0">
+          <div className="p-4 lg:p-8">{children}</div>
+        </main>
+
+        {/* Mobile overlay */}
+        {sidebarOpen && (
+          <div
+            className="fixed inset-0 bg-black/50 z-30 lg:hidden pt-14"
+            onClick={() => setSidebarOpen(false)}
+          />
+        )}
+      </div>
+
+      {/* Floating Action Button */}
+      <button
+        onClick={() => setQuickAddOpen(true)}
+        className="fixed bottom-6 right-6 lg:bottom-8 lg:right-8 z-50 w-14 h-14 bg-primary text-primary-foreground rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-105 flex items-center justify-center"
+        aria-label="Add transaction"
+      >
+        <Plus size={24} />
+      </button>
+
+      {/* Quick Add Modal */}
+      <QuickAddModal open={quickAddOpen} onOpenChange={setQuickAddOpen} />
+
+      {/* Onboarding Tour */}
+      <OnboardingTour />
+
+      {/* Streak Modal */}
+      <StreakModal open={streakModalOpen} onOpenChange={setStreakModalOpen} />
+    </div>
+  );
+}

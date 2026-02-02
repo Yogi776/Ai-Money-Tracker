@@ -1,0 +1,335 @@
+/**
+ * Intent Classifier
+ * Enhanced intent classification with keyword scoring, entity extraction, and multi-intent detection
+ */
+
+import { AGENT_ROLES, AgentRole, getActiveAgents } from './agent-registry.js';
+
+// =============================================================================
+// INTERFACES
+// =============================================================================
+
+export interface ExtractedEntities {
+  amount?: number;
+  category?: string;
+  period?: string;
+  percentage?: number;
+  timeframe?: 'now' | 'next_month' | 'next_quarter' | 'this_month' | 'last_month';
+  numberOfMonths?: number;
+}
+
+export interface AgentScore {
+  agentId: string;
+  agentName: string;
+  score: number;
+  matchedKeywords: string[];
+  confidence: number; // 0-100
+}
+
+export interface ClassifiedIntent {
+  primaryAgent: string;
+  primaryAgentName: string;
+  confidence: number;
+  alternativeAgents: AgentScore[];
+  extractedEntities: ExtractedEntities;
+  isMultiIntent: boolean;
+  detectedIntents: string[];
+  rawQuery: string;
+  normalizedQuery: string;
+}
+
+// =============================================================================
+// INTENT CLASSIFIER CLASS
+// =============================================================================
+
+export class IntentClassifier {
+  private agents: AgentRole[];
+
+  constructor() {
+    this.agents = getActiveAgents();
+  }
+
+  /**
+   * Main classification method - analyzes query and returns best matching agent
+   */
+  classify(query: string): ClassifiedIntent {
+    const normalizedQuery = this.normalizeQuery(query);
+    const entities = this.extractEntities(query);
+    const agentScores = this.calculateAllAgentScores(normalizedQuery);
+    const intents = this.detectIntentTypes(normalizedQuery);
+    const isMultiIntent = intents.length > 1;
+
+    // Sort by score descending
+    agentScores.sort((a, b) => b.score - a.score);
+
+    const primaryAgent = agentScores[0];
+    const alternatives = agentScores.slice(1).filter(a => a.score > 0);
+
+    return {
+      primaryAgent: primaryAgent?.agentId || 'general',
+      primaryAgentName: primaryAgent?.agentName || 'General',
+      confidence: primaryAgent?.confidence || 0,
+      alternativeAgents: alternatives,
+      extractedEntities: entities,
+      isMultiIntent,
+      detectedIntents: intents,
+      rawQuery: query,
+      normalizedQuery,
+    };
+  }
+
+  /**
+   * Normalize query for better matching
+   */
+  private normalizeQuery(query: string): string {
+    return query
+      .toLowerCase()
+      .replace(/[?!.,]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /**
+   * Extract entities from query (amounts, categories, dates, percentages)
+   */
+  extractEntities(query: string): ExtractedEntities {
+    const entities: ExtractedEntities = {};
+    const lowerQuery = query.toLowerCase();
+
+    // Extract amount (₹10,000 or 10000 or 10,000)
+    const amountPatterns = [
+      /₹\s*([\d,]+(?:\.\d+)?)/,
+      /rs\.?\s*([\d,]+(?:\.\d+)?)/i,
+      /rupees?\s*([\d,]+(?:\.\d+)?)/i,
+      /([\d,]+(?:\.\d+)?)\s*(?:rupees?|rs\.?|₹)/i,
+      /(?:afford|save|spend|cost|budget|purchase)\s*(?:of\s*)?([\d,]+(?:\.\d+)?)/i,
+    ];
+    
+    for (const pattern of amountPatterns) {
+      const match = query.match(pattern);
+      if (match) {
+        entities.amount = parseFloat(match[1].replace(/,/g, ''));
+        break;
+      }
+    }
+
+    // Extract percentage
+    const percentMatch = query.match(/(\d+(?:\.\d+)?)\s*%/);
+    if (percentMatch) {
+      entities.percentage = parseFloat(percentMatch[1]);
+    }
+
+    // Extract number of months
+    const monthsMatch = lowerQuery.match(/(?:next|coming)\s*(\d+)\s*months?/);
+    if (monthsMatch) {
+      entities.numberOfMonths = parseInt(monthsMatch[1]);
+    } else if (lowerQuery.includes('quarter')) {
+      entities.numberOfMonths = 3;
+    }
+
+    // Extract timeframe
+    if (lowerQuery.includes('this month')) {
+      entities.timeframe = 'this_month';
+    } else if (lowerQuery.includes('last month') || lowerQuery.includes('previous month')) {
+      entities.timeframe = 'last_month';
+    } else if (lowerQuery.includes('next month')) {
+      entities.timeframe = 'next_month';
+    } else if (lowerQuery.includes('next quarter') || lowerQuery.includes('next 3 months')) {
+      entities.timeframe = 'next_quarter';
+    } else if (lowerQuery.includes('right now') || lowerQuery.includes('currently')) {
+      entities.timeframe = 'now';
+    }
+
+    // Extract period descriptions
+    const periodPatterns = [
+      /(?:in|for|during)\s+(\w+\s+\d{4})/i, // "in January 2024"
+      /(?:last|this|next)\s+(week|month|year|quarter)/i,
+      /(?:past|last)\s+(\d+)\s+(days?|weeks?|months?)/i,
+    ];
+    
+    for (const pattern of periodPatterns) {
+      const match = query.match(pattern);
+      if (match) {
+        entities.period = match[0];
+        break;
+      }
+    }
+
+    // Extract category
+    const categories = [
+      'food', 'dining', 'groceries', 'transport', 'transportation',
+      'shopping', 'entertainment', 'bills', 'utilities', 'healthcare',
+      'education', 'rent', 'housing', 'subscriptions', 'travel',
+    ];
+    
+    for (const category of categories) {
+      if (lowerQuery.includes(category)) {
+        entities.category = category;
+        break;
+      }
+    }
+
+    return entities;
+  }
+
+  /**
+   * Calculate scores for all agents
+   */
+  private calculateAllAgentScores(query: string): AgentScore[] {
+    return this.agents.map(agent => this.calculateAgentScore(query, agent));
+  }
+
+  /**
+   * Calculate score for a single agent based on keyword matching
+   */
+  calculateAgentScore(query: string, agent: AgentRole): AgentScore {
+    let score = 0;
+    const matchedKeywords: string[] = [];
+
+    // Check weighted keywords
+    for (const [keyword, weight] of Object.entries(agent.keywordWeights)) {
+      if (query.includes(keyword.toLowerCase())) {
+        score += weight;
+        matchedKeywords.push(keyword);
+      }
+    }
+
+    // Check regular keywords (lower weight)
+    for (const keyword of agent.keywords) {
+      if (query.includes(keyword.toLowerCase()) && !matchedKeywords.includes(keyword)) {
+        score += 3;
+        matchedKeywords.push(keyword);
+      }
+    }
+
+    // Bonus for multiple keyword matches
+    if (matchedKeywords.length > 2) {
+      score += matchedKeywords.length * 2;
+    }
+
+    // Calculate confidence (0-100)
+    const maxPossibleScore = Object.values(agent.keywordWeights).reduce((a, b) => a + b, 0) || 50;
+    const confidence = Math.min(100, Math.round((score / maxPossibleScore) * 100));
+
+    return {
+      agentId: agent.id,
+      agentName: agent.name,
+      score,
+      matchedKeywords,
+      confidence,
+    };
+  }
+
+  /**
+   * Detect intent types in the query
+   */
+  detectIntentTypes(query: string): string[] {
+    const intents: string[] = [];
+    const lowerQuery = query.toLowerCase();
+
+    // Data query intent
+    if (/(?:how much|total|spent|spending|breakdown|trend)/.test(lowerQuery)) {
+      intents.push('data_query');
+    }
+
+    // Forecast intent
+    if (/(?:forecast|predict|will spend|next month|future|expect)/.test(lowerQuery)) {
+      intents.push('forecast');
+    }
+
+    // Savings intent
+    if (/(?:save|saving|reduce|cut|opportunities)/.test(lowerQuery)) {
+      intents.push('savings');
+    }
+
+    // Goal intent
+    if (/(?:afford|goal|target|how long|reach|can i buy)/.test(lowerQuery)) {
+      intents.push('goal');
+    }
+
+    // Scenario intent
+    if (/(?:what if|what happens|if i|simulate|scenario)/.test(lowerQuery)) {
+      intents.push('scenario');
+    }
+
+    // Advice intent
+    if (/(?:advice|recommend|should i|help me|guidance)/.test(lowerQuery)) {
+      intents.push('advice');
+    }
+
+    // Benchmark intent
+    if (/(?:compare|benchmark|too much|average|reasonable|normal)/.test(lowerQuery)) {
+      intents.push('benchmark');
+    }
+
+    // Plan intent
+    if (/(?:plan|optimize|budget|weekly|action|strategy)/.test(lowerQuery)) {
+      intents.push('plan');
+    }
+
+    // If no intent detected, mark as general
+    if (intents.length === 0) {
+      intents.push('general');
+    }
+
+    return intents;
+  }
+
+  /**
+   * Get detailed explanation of classification
+   */
+  explainClassification(result: ClassifiedIntent): string {
+    let explanation = `## Intent Classification\n\n`;
+    explanation += `**Query:** "${result.rawQuery}"\n\n`;
+    explanation += `**Primary Agent:** ${result.primaryAgentName} (${result.confidence}% confidence)\n`;
+    
+    if (result.alternativeAgents.length > 0) {
+      explanation += `**Alternative Agents:**\n`;
+      for (const alt of result.alternativeAgents.slice(0, 3)) {
+        explanation += `- ${alt.agentName}: ${alt.confidence}% (matched: ${alt.matchedKeywords.join(', ')})\n`;
+      }
+    }
+
+    explanation += `\n**Detected Intents:** ${result.detectedIntents.join(', ')}\n`;
+    
+    if (Object.keys(result.extractedEntities).length > 0) {
+      explanation += `\n**Extracted Entities:**\n`;
+      for (const [key, value] of Object.entries(result.extractedEntities)) {
+        if (value !== undefined) {
+          explanation += `- ${key}: ${value}\n`;
+        }
+      }
+    }
+
+    return explanation;
+  }
+
+  /**
+   * Suggest follow-up questions based on classification
+   */
+  suggestFollowUps(result: ClassifiedIntent): string[] {
+    const suggestions: string[] = [];
+    const agent = AGENT_ROLES.find(a => a.id === result.primaryAgent);
+
+    if (agent && agent.exampleQueries.length > 0) {
+      // Add related queries from the same agent
+      suggestions.push(...agent.exampleQueries.slice(0, 2));
+    }
+
+    // Add suggestions from alternative agents
+    for (const alt of result.alternativeAgents.slice(0, 2)) {
+      const altAgent = AGENT_ROLES.find(a => a.id === alt.agentId);
+      if (altAgent && altAgent.exampleQueries.length > 0) {
+        suggestions.push(altAgent.exampleQueries[0]);
+      }
+    }
+
+    return suggestions.slice(0, 4);
+  }
+}
+
+// =============================================================================
+// SINGLETON EXPORT
+// =============================================================================
+
+export const intentClassifier = new IntentClassifier();

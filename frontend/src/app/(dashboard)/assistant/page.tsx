@@ -1,0 +1,1429 @@
+'use client';
+
+import { useState, useRef, useEffect, useMemo } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { api, Message, Conversation, AIModel, AIModelInfo, AssistantResponse } from '@/lib/api';
+import { formatCurrency } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { 
+  Send, 
+  Plus, 
+  MessageSquare, 
+  Bot, 
+  User, 
+  Sparkles,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Check,
+  Zap,
+  Brain,
+  Gauge,
+  TrendingUp,
+  TrendingDown,
+  PiggyBank,
+  AlertTriangle,
+  CheckCircle,
+  Target,
+  Lightbulb,
+  BarChart3,
+  PieChart as PieChartIcon,
+  Calendar,
+  Receipt,
+  Wallet,
+  Trash2,
+  Square,
+  StopCircle,
+  Settings2,
+  MoreHorizontal,
+  Search,
+  Pencil
+} from 'lucide-react';
+import {
+  PieChart,
+  Pie,
+  Cell,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  Legend,
+} from 'recharts';
+
+// HTML entity escape function to prevent XSS
+function escapeHtml(text: string): string {
+  const htmlEscapes: Record<string, string> = {
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  };
+  return text.replace(/[&<>"']/g, (char) => htmlEscapes[char] || char);
+}
+
+// Enhanced markdown renderer component with table support
+function MarkdownText({ text }: { text: string }) {
+  const parseInlineFormatting = (content: string): React.ReactNode[] => {
+    const result: React.ReactNode[] = [];
+    // Escape HTML entities before processing
+    let remaining = escapeHtml(content);
+    let keyIndex = 0;
+    
+    while (remaining.length > 0) {
+      const boldMatch = remaining.match(/\*\*(.+?)\*\*/);
+      
+      if (boldMatch && boldMatch.index !== undefined) {
+        if (boldMatch.index > 0) {
+          result.push(<span key={keyIndex++}>{remaining.slice(0, boldMatch.index)}</span>);
+        }
+        result.push(
+          <strong key={keyIndex++} className="font-semibold text-slate-900 dark:text-slate-100">
+            {boldMatch[1]}
+          </strong>
+        );
+        remaining = remaining.slice(boldMatch.index + boldMatch[0].length);
+      } else {
+        result.push(<span key={keyIndex++}>{remaining}</span>);
+        break;
+      }
+    }
+    
+    return result;
+  };
+
+  // Parse markdown table
+  const parseTable = (tableLines: string[], startIdx: number): { element: React.ReactNode; endIdx: number } => {
+    const rows: string[][] = [];
+    let currentIdx = startIdx;
+    
+    // Parse all table rows
+    while (currentIdx < tableLines.length) {
+      const line = tableLines[currentIdx].trim();
+      if (!line.startsWith('|')) break;
+      
+      // Skip separator row (|---|---|)
+      if (line.match(/^\|[\s\-:|]+\|$/)) {
+        currentIdx++;
+        continue;
+      }
+      
+      // Parse cells
+      const cells = line
+        .split('|')
+        .filter((_, i, arr) => i > 0 && i < arr.length - 1)
+        .map(cell => cell.trim());
+      
+      if (cells.length > 0) {
+        rows.push(cells);
+      }
+      currentIdx++;
+    }
+    
+    if (rows.length === 0) {
+      return { element: null, endIdx: startIdx };
+    }
+    
+    const headers = rows[0];
+    const dataRows = rows.slice(1);
+    
+    const element = (
+      <div key={`table-${startIdx}`} className="my-4 overflow-x-auto">
+        <table className="w-full border-collapse">
+          <thead>
+            <tr className="bg-gradient-to-r from-violet-50 to-purple-50 dark:from-violet-900/30 dark:to-purple-900/30">
+              {headers.map((header, i) => (
+                <th 
+                  key={i} 
+                  className="px-4 py-3 text-left text-xs font-semibold text-violet-700 dark:text-violet-300 uppercase tracking-wide border-b-2 border-violet-200 dark:border-violet-700"
+                >
+                  {header}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {dataRows.map((row, rowIdx) => (
+              <tr 
+                key={rowIdx} 
+                className={`${rowIdx % 2 === 0 ? 'bg-white dark:bg-slate-800' : 'bg-slate-50 dark:bg-slate-800/50'} hover:bg-violet-50 dark:hover:bg-violet-900/20 transition-colors`}
+              >
+                {row.map((cell, cellIdx) => (
+                  <td 
+                    key={cellIdx} 
+                    className="px-4 py-3 text-sm border-b border-slate-200 dark:border-slate-700"
+                  >
+                    {parseInlineFormatting(cell)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+    
+    return { element, endIdx: currentIdx };
+  };
+
+  // Parse forecast-like bullet points into a table
+  // Detects patterns like: - **March 2026**: ₹36,756.52 (Trend: 📈)
+  const parseForecastBullets = (lines: string[], startIdx: number): { element: React.ReactNode; endIdx: number } => {
+    const forecastPattern = /^-\s*\*\*(.+?)\*\*:\s*₹?([\d,]+\.?\d*)\s*\((?:Trend:\s*)?(📈|📉|➡️|Increasing|Decreasing|Stable|[^)]+)\)/i;
+    const rows: { month: string; amount: string; trend: string }[] = [];
+    let currentIdx = startIdx;
+    
+    // Check consecutive lines for forecast patterns
+    while (currentIdx < lines.length) {
+      const line = lines[currentIdx].trim();
+      const match = line.match(forecastPattern);
+      
+      if (match) {
+        rows.push({
+          month: match[1],
+          amount: match[2],
+          trend: match[3]
+        });
+        currentIdx++;
+      } else {
+        break;
+      }
+    }
+    
+    // Need at least 2 rows to make a table
+    if (rows.length < 2) {
+      return { element: null, endIdx: startIdx };
+    }
+
+    const getTrendDisplay = (trend: string) => {
+      if (trend === '📈' || trend.toLowerCase().includes('increas')) return <span className="text-red-500">📈 Increasing</span>;
+      if (trend === '📉' || trend.toLowerCase().includes('decreas')) return <span className="text-green-500">📉 Decreasing</span>;
+      if (trend === '➡️' || trend.toLowerCase().includes('stable')) return <span className="text-slate-500">➡️ Stable</span>;
+      return <span>{trend}</span>;
+    };
+    
+    const element = (
+      <div key={`forecast-table-${startIdx}`} className="my-4 overflow-x-auto">
+        <div className="bg-gradient-to-br from-violet-50 to-purple-50 dark:from-violet-950 dark:to-purple-950 rounded-xl border border-violet-200 dark:border-violet-800 overflow-hidden">
+          <table className="w-full">
+            <thead>
+              <tr className="bg-violet-100/50 dark:bg-violet-900/30">
+                <th className="px-4 py-3 text-left text-xs font-semibold text-violet-700 dark:text-violet-300 uppercase tracking-wide">Month</th>
+                <th className="px-4 py-3 text-right text-xs font-semibold text-violet-700 dark:text-violet-300 uppercase tracking-wide">Predicted</th>
+                <th className="px-4 py-3 text-center text-xs font-semibold text-violet-700 dark:text-violet-300 uppercase tracking-wide">Trend</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, rowIdx) => (
+                <tr 
+                  key={rowIdx} 
+                  className={`${rowIdx % 2 === 0 ? 'bg-white/50 dark:bg-slate-800/50' : 'bg-violet-50/30 dark:bg-violet-900/20'} hover:bg-violet-100/50 dark:hover:bg-violet-800/30 transition-colors`}
+                >
+                  <td className="px-4 py-3 text-sm font-medium">{row.month}</td>
+                  <td className="px-4 py-3 text-sm text-right font-semibold text-violet-700 dark:text-violet-300">₹{row.amount}</td>
+                  <td className="px-4 py-3 text-sm text-center">{getTrendDisplay(row.trend)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+    
+    return { element, endIdx: currentIdx };
+  };
+
+  const parseText = (input: string) => {
+    const lines = input.split('\n');
+    const elements: React.ReactNode[] = [];
+    let idx = 0;
+    
+    while (idx < lines.length) {
+      const line = lines[idx];
+      const trimmedLine = line.trim();
+      
+      // Check for markdown table start
+      if (trimmedLine.startsWith('|') && trimmedLine.endsWith('|')) {
+        const { element, endIdx } = parseTable(lines, idx);
+        if (element) {
+          elements.push(element);
+          idx = endIdx;
+          continue;
+        }
+      }
+      
+      // Check for forecast-like bullet points (- **Month 2026**: ₹XX,XXX (Trend: 📈))
+      if (trimmedLine.match(/^-\s*\*\*[A-Z][a-z]+\s+\d{4}\*\*:\s*₹?[\d,]+/i)) {
+        const { element, endIdx } = parseForecastBullets(lines, idx);
+        if (element) {
+          elements.push(element);
+          idx = endIdx;
+          continue;
+        }
+      }
+      
+      if (trimmedLine.startsWith('### ')) {
+        elements.push(
+          <div key={idx} className="flex items-center gap-2 mt-4 mb-2">
+            <div className="w-1 h-5 bg-emerald-500 rounded-full"></div>
+            <h3 className="text-base font-semibold text-slate-800 dark:text-slate-200">
+              {parseInlineFormatting(trimmedLine.slice(4))}
+            </h3>
+          </div>
+        );
+      } else if (trimmedLine.startsWith('## ')) {
+        elements.push(
+          <div key={idx} className="flex items-center gap-2 mt-4 mb-2">
+            <div className="w-1.5 h-6 bg-emerald-500 rounded-full"></div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              {parseInlineFormatting(trimmedLine.slice(3))}
+            </h2>
+          </div>
+        );
+      } else if (trimmedLine.startsWith('# ')) {
+        elements.push(
+          <div key={idx} className="flex items-center gap-2 mt-4 mb-3">
+            <div className="w-2 h-7 bg-emerald-500 rounded-full"></div>
+            <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+              {parseInlineFormatting(trimmedLine.slice(2))}
+            </h1>
+          </div>
+        );
+      }
+      else if (trimmedLine.startsWith('- ')) {
+        elements.push(
+          <div key={idx} className="flex items-start gap-3 ml-3 my-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-2 flex-shrink-0"></span>
+            <span className="flex-1">{parseInlineFormatting(trimmedLine.slice(2))}</span>
+          </div>
+        );
+      }
+      else if (/^\d+\.\s/.test(trimmedLine)) {
+        const match = trimmedLine.match(/^(\d+)\.\s(.*)$/);
+        if (match) {
+          elements.push(
+            <div key={idx} className="flex items-start gap-3 ml-3 my-1.5">
+              <span className="w-6 h-6 rounded-full bg-emerald-100 dark:bg-emerald-900 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-xs font-semibold flex-shrink-0">
+                {match[1]}
+              </span>
+              <span className="flex-1 pt-0.5">{parseInlineFormatting(match[2])}</span>
+            </div>
+          );
+        }
+      }
+      else if (trimmedLine === '') {
+        elements.push(<div key={idx} className="h-2" />);
+      }
+      else {
+        elements.push(
+          <p key={idx} className="my-1.5 leading-relaxed">
+            {parseInlineFormatting(trimmedLine)}
+          </p>
+        );
+      }
+      
+      idx++;
+    }
+    
+    return elements;
+  };
+  
+  return <div className="text-sm">{parseText(text)}</div>;
+}
+
+// Chart colors
+const CHART_COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16'];
+
+// Model icons and colors
+const MODEL_CONFIG: Record<AIModel, { icon: typeof Brain; color: string; badge: string }> = {
+  'gpt-4-turbo-preview': { icon: Brain, color: 'text-purple-500', badge: 'Most Capable' },
+  'gpt-4o': { icon: Sparkles, color: 'text-blue-500', badge: 'Fast & Smart' },
+  'gpt-4o-mini': { icon: Zap, color: 'text-green-500', badge: 'Best Value' },
+  'gpt-3.5-turbo': { icon: Gauge, color: 'text-orange-500', badge: 'Fastest' },
+};
+
+// Structured data visualization interfaces
+interface ForecastItem {
+  month: string;
+  predicted: number;
+  confidence: number;
+  trend: string;
+}
+
+interface AssistantResponseData {
+  type?: string;
+  data?: {
+    amount?: number;
+    count?: number;
+    period?: string;
+    trend?: { month: string; amount: number }[];
+    direction?: string;
+  } | unknown[];
+  breakdown?: { category: string; amount: number; percentage: number; count: number }[];
+  analysis?: {
+    totalMonthlySpend: number;
+    potentialMonthlySavings: number;
+    suggestions: { category: string; suggestion: string; potentialSavings: number; priority: string }[];
+    summary: string;
+    categoryAnalysis: { category: string; currentSpend: number; average: number; trend: string }[];
+  };
+  plan?: {
+    currentMonthlySpend: number;
+    targetMonthlySpend: number;
+    potentialSavings: number;
+    savingsRate: number;
+    actionItems: { title: string; description: string; potentialSavings: number; difficulty: string }[];
+    summary: string;
+  };
+  comparison?: {
+    period1: { amount: number };
+    period2: { amount: number };
+    difference: number;
+    percentChange: number;
+  };
+  forecast?: {
+    predictions: ForecastItem[];
+    summary?: string;
+    averageConfidence?: number;
+    overallTrend?: string;
+  };
+  table?: {
+    headers: string[];
+    rows: (string | number)[][];
+    title?: string;
+  };
+  message?: string;
+}
+
+function DataVisualization({ data }: { data: AssistantResponseData }) {
+  if (!data || !data.type) return null;
+
+  switch (data.type) {
+    case 'total':
+      return <TotalSpendingCard data={data} />;
+    case 'breakdown':
+      return <CategoryBreakdownChart data={data} />;
+    case 'trend':
+      return <SpendingTrendChart data={data} />;
+    case 'list':
+      return <TopExpensesList data={data} />;
+    case 'comparison':
+      return <PeriodComparisonCard data={data} />;
+    case 'savings':
+      return <SavingsAnalysisCard data={data} />;
+    case 'optimization':
+      return <OptimizationPlanCard data={data} />;
+    case 'forecast':
+      return <ForecastTableCard data={data} />;
+    case 'table':
+      return <GenericTableCard data={data} />;
+    default:
+      return null;
+  }
+}
+
+function TotalSpendingCard({ data }: { data: AssistantResponseData }) {
+  const spendData = data.data as { amount?: number; count?: number; period?: string };
+  return (
+    <div className="bg-gradient-to-br from-red-50 to-orange-50 dark:from-red-950 dark:to-orange-950 rounded-xl p-5 my-4 border border-red-200 dark:border-red-800 shadow-sm">
+      <div className="flex items-center gap-2 mb-4">
+        <Wallet className="h-5 w-5 text-red-500" />
+        <h4 className="font-semibold text-red-800 dark:text-red-200">Spending Summary</h4>
+      </div>
+      <div className="text-center mb-4">
+        <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">Total Spent</p>
+        <p className="text-4xl font-bold text-red-600 dark:text-red-400">{formatCurrency(spendData?.amount || 0)}</p>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="bg-white dark:bg-slate-800 rounded-lg p-3 text-center">
+          <div className="flex items-center justify-center gap-2 mb-1">
+            <Receipt className="h-4 w-4 text-blue-500" />
+            <span className="text-xs text-muted-foreground">Transactions</span>
+          </div>
+          <p className="text-lg font-semibold">{spendData?.count || 0}</p>
+        </div>
+        <div className="bg-white dark:bg-slate-800 rounded-lg p-3 text-center">
+          <div className="flex items-center justify-center gap-2 mb-1">
+            <Calendar className="h-4 w-4 text-purple-500" />
+            <span className="text-xs text-muted-foreground">Period</span>
+          </div>
+          <p className="text-sm font-medium truncate">{spendData?.period || 'Last 30 days'}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CategoryBreakdownChart({ data }: { data: AssistantResponseData }) {
+  const chartData = Array.isArray(data.data) ? data.data as { category: string; amount: number; percentage: number; count?: number }[] : [];
+  if (chartData.length === 0) return null;
+
+  return (
+    <div className="bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-950 dark:to-indigo-950 rounded-xl p-5 my-4 border border-blue-200 dark:border-blue-800 shadow-sm">
+      <div className="flex items-center gap-2 mb-4">
+        <PieChartIcon className="h-5 w-5 text-blue-500" />
+        <h4 className="font-semibold text-blue-800 dark:text-blue-200">Spending by Category</h4>
+      </div>
+      <div className="h-[220px]">
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie
+              data={chartData}
+              dataKey="amount"
+              nameKey="category"
+              cx="50%"
+              cy="50%"
+              innerRadius={45}
+              outerRadius={75}
+              paddingAngle={2}
+              label={({ category, percentage }) => `${category} (${percentage}%)`}
+              labelLine={false}
+            >
+              {chartData.map((_, index) => (
+                <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+              ))}
+            </Pie>
+            <Tooltip 
+              formatter={(value: number) => formatCurrency(value)} 
+              contentStyle={{ backgroundColor: 'white', borderRadius: '8px', border: '1px solid #e5e7eb' }}
+            />
+          </PieChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="mt-4 space-y-2">
+        {chartData.slice(0, 6).map((item, idx) => (
+          <div key={item.category} className="flex items-center justify-between p-2 bg-white dark:bg-slate-800 rounded-lg">
+            <div className="flex items-center gap-2">
+              <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: CHART_COLORS[idx] }} />
+              <span className="text-sm font-medium truncate">{item.category}</span>
+            </div>
+            <div className="flex items-center gap-3 text-sm">
+              <span className="text-muted-foreground">{item.percentage}%</span>
+              <span className="font-semibold">{formatCurrency(item.amount)}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SpendingTrendChart({ data }: { data: AssistantResponseData }) {
+  const trendInfo = data.data as { trend?: { month: string; amount: number }[]; direction?: string };
+  const chartData = trendInfo?.trend || [];
+  const direction = trendInfo?.direction || 'stable';
+  if (chartData.length === 0) return null;
+
+  return (
+    <div className="bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-900 rounded-xl p-4 my-3">
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2">
+          <BarChart3 className="h-5 w-5 text-emerald-500" />
+          <h4 className="font-semibold">Spending Trend</h4>
+        </div>
+        <span className={`text-xs px-2 py-1 rounded-full ${
+          direction === 'increasing' ? 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300' :
+          direction === 'decreasing' ? 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300' :
+          'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+        }`}>
+          {direction === 'increasing' ? '↑ Increasing' : direction === 'decreasing' ? '↓ Decreasing' : '→ Stable'}
+        </span>
+      </div>
+      <div className="h-[200px]">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={chartData}>
+            <CartesianGrid strokeDasharray="3 3" className="stroke-slate-200 dark:stroke-slate-700" />
+            <XAxis dataKey="month" tick={{ fontSize: 12 }} />
+            <YAxis tick={{ fontSize: 12 }} tickFormatter={(v) => `₹${(v/1000).toFixed(0)}k`} />
+            <Tooltip formatter={(value: number) => formatCurrency(value)} />
+            <Bar dataKey="amount" fill="#10b981" radius={[4, 4, 0, 0]} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+}
+
+function TopExpensesList({ data }: { data: AssistantResponseData }) {
+  const expenses = Array.isArray(data.data) ? data.data as { amount: number; merchant: string; category: string; date: string }[] : [];
+  if (expenses.length === 0) return null;
+
+  return (
+    <div className="bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-900 rounded-xl p-4 my-3">
+      <div className="flex items-center gap-2 mb-4">
+        <TrendingUp className="h-5 w-5 text-orange-500" />
+        <h4 className="font-semibold">Top Expenses</h4>
+      </div>
+      <div className="space-y-2">
+        {expenses.slice(0, 5).map((expense, idx) => (
+          <div key={idx} className="flex items-center justify-between p-2 bg-white dark:bg-slate-800 rounded-lg">
+            <div className="flex items-center gap-3">
+              <span className="w-6 h-6 rounded-full bg-orange-100 dark:bg-orange-900 flex items-center justify-center text-xs font-medium text-orange-700 dark:text-orange-300">
+                {idx + 1}
+              </span>
+              <div>
+                <p className="font-medium text-sm">{expense.merchant || 'Unknown'}</p>
+                <p className="text-xs text-muted-foreground">{expense.category}</p>
+              </div>
+            </div>
+            <span className="font-semibold text-red-600">{formatCurrency(expense.amount)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PeriodComparisonCard({ data }: { data: AssistantResponseData }) {
+  const comparison = data.data as { period1: { amount: number }; period2: { amount: number }; difference: number; percentChange: number };
+  if (!comparison) return null;
+  const isIncrease = comparison.difference > 0;
+
+  return (
+    <div className="bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-900 rounded-xl p-4 my-3">
+      <div className="flex items-center gap-2 mb-4">
+        <Target className="h-5 w-5 text-purple-500" />
+        <h4 className="font-semibold">Period Comparison</h4>
+      </div>
+      <div className="grid grid-cols-2 gap-4 mb-4">
+        <div className="text-center p-3 bg-white dark:bg-slate-800 rounded-lg">
+          <p className="text-xs text-muted-foreground mb-1">Previous Period</p>
+          <p className="text-lg font-bold">{formatCurrency(comparison.period1?.amount || 0)}</p>
+        </div>
+        <div className="text-center p-3 bg-white dark:bg-slate-800 rounded-lg">
+          <p className="text-xs text-muted-foreground mb-1">Current Period</p>
+          <p className="text-lg font-bold">{formatCurrency(comparison.period2?.amount || 0)}</p>
+        </div>
+      </div>
+      <div className={`flex items-center justify-center gap-2 p-3 rounded-lg ${
+        isIncrease ? 'bg-red-50 dark:bg-red-950' : 'bg-green-50 dark:bg-green-950'
+      }`}>
+        {isIncrease ? <TrendingUp className="h-5 w-5 text-red-500" /> : <TrendingDown className="h-5 w-5 text-green-500" />}
+        <span className={`font-semibold ${isIncrease ? 'text-red-600' : 'text-green-600'}`}>
+          {isIncrease ? '+' : ''}{comparison.percentChange}% ({formatCurrency(Math.abs(comparison.difference))})
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function SavingsAnalysisCard({ data }: { data: AssistantResponseData }) {
+  const analysis = data.analysis;
+  if (!analysis) return null;
+  const savingsPercent = analysis.totalMonthlySpend > 0 ? Math.round((analysis.potentialMonthlySavings / analysis.totalMonthlySpend) * 100) : 0;
+
+  return (
+    <div className="bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950 dark:to-teal-950 rounded-xl p-5 my-4 border border-emerald-200 dark:border-emerald-800 shadow-sm">
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2">
+          <PiggyBank className="h-5 w-5 text-emerald-500" />
+          <h4 className="font-semibold text-emerald-800 dark:text-emerald-200">Savings Analysis</h4>
+        </div>
+        <span className="text-xs bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300 px-2 py-1 rounded-full">
+          {savingsPercent}% potential savings
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-3 mb-4">
+        <div className="p-4 bg-white dark:bg-slate-800 rounded-lg text-center">
+          <p className="text-xs text-muted-foreground mb-1">Monthly Spend</p>
+          <p className="text-2xl font-bold text-red-600">{formatCurrency(analysis.totalMonthlySpend)}</p>
+        </div>
+        <div className="p-4 bg-white dark:bg-slate-800 rounded-lg text-center">
+          <p className="text-xs text-muted-foreground mb-1">Potential Savings</p>
+          <p className="text-2xl font-bold text-emerald-600">{formatCurrency(analysis.potentialMonthlySavings)}</p>
+          <p className="text-xs text-muted-foreground">per month</p>
+        </div>
+      </div>
+      {analysis.suggestions && analysis.suggestions.length > 0 && (
+        <div className="space-y-3">
+          <p className="text-sm font-medium text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+            <Lightbulb className="h-4 w-4" />
+            Top Recommendations ({analysis.suggestions.length})
+          </p>
+          {analysis.suggestions.slice(0, 4).map((suggestion, idx) => (
+            <div key={idx} className={`p-4 rounded-lg ${
+              suggestion.priority === 'high' ? 'bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800' :
+              suggestion.priority === 'medium' ? 'bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-800' :
+              'bg-green-50 dark:bg-green-950 border border-green-200 dark:border-green-800'
+            }`}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 flex-1">
+                  {suggestion.priority === 'high' ? <AlertTriangle className="h-5 w-5 text-red-500 mt-0.5 flex-shrink-0" /> :
+                   suggestion.priority === 'medium' ? <Target className="h-5 w-5 text-amber-500 mt-0.5 flex-shrink-0" /> :
+                   <CheckCircle className="h-5 w-5 text-green-500 mt-0.5 flex-shrink-0" />}
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="font-semibold text-sm">{suggestion.category}</span>
+                      <span className={`text-xs px-2 py-0.5 rounded-full ${
+                        suggestion.priority === 'high' ? 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300' :
+                        suggestion.priority === 'medium' ? 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300' :
+                        'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300'
+                      }`}>{suggestion.priority} priority</span>
+                    </div>
+                    <p className="text-sm text-slate-600 dark:text-slate-400">{suggestion.suggestion}</p>
+                  </div>
+                </div>
+                <div className="text-right flex-shrink-0">
+                  <p className="text-lg font-bold text-emerald-600">{formatCurrency(suggestion.potentialSavings)}</p>
+                  <p className="text-xs text-muted-foreground">/month</p>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OptimizationPlanCard({ data }: { data: AssistantResponseData }) {
+  const plan = data.plan;
+  if (!plan) return null;
+
+  return (
+    <div className="bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-950 dark:to-indigo-950 rounded-xl p-4 my-3 border border-blue-200 dark:border-blue-800">
+      <div className="flex items-center gap-2 mb-4">
+        <Target className="h-5 w-5 text-blue-500" />
+        <h4 className="font-semibold text-blue-800 dark:text-blue-200">Optimization Plan</h4>
+      </div>
+      <div className="mb-4">
+        <div className="flex justify-between text-sm mb-2">
+          <span className="text-muted-foreground">Current: {formatCurrency(plan.currentMonthlySpend)}</span>
+          <span className="text-emerald-600 font-medium">Target: {formatCurrency(plan.targetMonthlySpend)}</span>
+        </div>
+        <div className="h-3 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+          <div className="h-full bg-gradient-to-r from-blue-500 to-emerald-500 rounded-full" style={{ width: `${100 - plan.savingsRate}%` }} />
+        </div>
+        <p className="text-center text-sm mt-2 font-medium text-emerald-600">
+          Potential: {formatCurrency(plan.potentialSavings)}/month ({plan.savingsRate}% savings)
+        </p>
+      </div>
+      {plan.actionItems && plan.actionItems.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-blue-800 dark:text-blue-200">Action Items</p>
+          {plan.actionItems.slice(0, 3).map((item, idx) => (
+            <div key={idx} className="p-3 bg-white dark:bg-slate-800 rounded-lg">
+              <div className="flex items-center justify-between mb-1">
+                <span className="font-medium text-sm">{item.title}</span>
+                <span className={`text-xs px-2 py-0.5 rounded-full ${
+                  item.difficulty === 'easy' ? 'bg-green-100 text-green-700' :
+                  item.difficulty === 'medium' ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'
+                }`}>{item.difficulty}</span>
+              </div>
+              <p className="text-xs text-muted-foreground">{item.description}</p>
+              <p className="text-xs text-emerald-600 font-medium mt-1">Save {formatCurrency(item.potentialSavings)}/month</p>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="mt-4 text-sm text-muted-foreground italic">{plan.summary}</p>
+    </div>
+  );
+}
+
+function ForecastTableCard({ data }: { data: AssistantResponseData }) {
+  const forecast = data.forecast;
+  if (!forecast || !forecast.predictions || forecast.predictions.length === 0) return null;
+
+  const getTrendIcon = (trend: string) => {
+    if (trend.includes('up') || trend.includes('increase') || trend === '📈') return <TrendingUp className="h-4 w-4 text-red-500" />;
+    if (trend.includes('down') || trend.includes('decrease') || trend === '📉') return <TrendingDown className="h-4 w-4 text-green-500" />;
+    return <span className="text-slate-500">→</span>;
+  };
+
+  const getConfidenceColor = (confidence: number) => {
+    if (confidence >= 80) return 'text-emerald-600 bg-emerald-50 dark:bg-emerald-900/30';
+    if (confidence >= 60) return 'text-amber-600 bg-amber-50 dark:bg-amber-900/30';
+    return 'text-red-600 bg-red-50 dark:bg-red-900/30';
+  };
+
+  return (
+    <div className="bg-gradient-to-br from-violet-50 to-purple-50 dark:from-violet-950 dark:to-purple-950 rounded-xl p-5 my-4 border border-violet-200 dark:border-violet-800 shadow-sm">
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2">
+          <TrendingUp className="h-5 w-5 text-violet-500" />
+          <h4 className="font-semibold text-violet-800 dark:text-violet-200">Monthly Forecast</h4>
+        </div>
+        {forecast.averageConfidence && (
+          <span className={`text-xs px-2 py-1 rounded-full ${getConfidenceColor(forecast.averageConfidence)}`}>
+            Avg. {forecast.averageConfidence}% confidence
+          </span>
+        )}
+      </div>
+
+      {/* Table */}
+      <div className="overflow-x-auto">
+        <table className="w-full">
+          <thead>
+            <tr className="border-b border-violet-200 dark:border-violet-700">
+              <th className="text-left py-3 px-4 text-xs font-semibold text-violet-700 dark:text-violet-300 uppercase tracking-wide">Month</th>
+              <th className="text-right py-3 px-4 text-xs font-semibold text-violet-700 dark:text-violet-300 uppercase tracking-wide">Predicted</th>
+              <th className="text-center py-3 px-4 text-xs font-semibold text-violet-700 dark:text-violet-300 uppercase tracking-wide">Confidence</th>
+              <th className="text-center py-3 px-4 text-xs font-semibold text-violet-700 dark:text-violet-300 uppercase tracking-wide">Trend</th>
+            </tr>
+          </thead>
+          <tbody>
+            {forecast.predictions.map((item, idx) => (
+              <tr 
+                key={idx} 
+                className={`${idx % 2 === 0 ? 'bg-white/50 dark:bg-slate-800/50' : 'bg-violet-50/50 dark:bg-violet-900/20'} hover:bg-violet-100/50 dark:hover:bg-violet-800/30 transition-colors`}
+              >
+                <td className="py-3 px-4">
+                  <span className="font-medium text-sm">{item.month}</span>
+                </td>
+                <td className="py-3 px-4 text-right">
+                  <span className="font-semibold text-violet-700 dark:text-violet-300">{formatCurrency(item.predicted)}</span>
+                </td>
+                <td className="py-3 px-4 text-center">
+                  <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium ${getConfidenceColor(item.confidence)}`}>
+                    {item.confidence}%
+                  </span>
+                </td>
+                <td className="py-3 px-4 text-center">
+                  <span className="inline-flex items-center justify-center">
+                    {getTrendIcon(item.trend)}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Summary */}
+      {forecast.summary && (
+        <p className="mt-4 text-sm text-muted-foreground border-t border-violet-200 dark:border-violet-700 pt-3">
+          {forecast.summary}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function GenericTableCard({ data }: { data: AssistantResponseData }) {
+  const table = data.table;
+  if (!table || !table.headers || !table.rows || table.rows.length === 0) return null;
+
+  return (
+    <div className="bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-900 rounded-xl p-5 my-4 border border-slate-200 dark:border-slate-700 shadow-sm">
+      {table.title && (
+        <div className="flex items-center gap-2 mb-4">
+          <BarChart3 className="h-5 w-5 text-slate-500" />
+          <h4 className="font-semibold text-slate-800 dark:text-slate-200">{table.title}</h4>
+        </div>
+      )}
+
+      {/* Table */}
+      <div className="overflow-x-auto">
+        <table className="w-full">
+          <thead>
+            <tr className="border-b border-slate-300 dark:border-slate-600">
+              {table.headers.map((header, idx) => (
+                <th 
+                  key={idx} 
+                  className={`py-3 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wide ${idx === 0 ? 'text-left' : 'text-right'}`}
+                >
+                  {header}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {table.rows.map((row, rowIdx) => (
+              <tr 
+                key={rowIdx} 
+                className={`${rowIdx % 2 === 0 ? 'bg-white dark:bg-slate-800' : 'bg-slate-50 dark:bg-slate-800/50'} hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors`}
+              >
+                {row.map((cell, cellIdx) => (
+                  <td 
+                    key={cellIdx} 
+                    className={`py-3 px-4 text-sm ${cellIdx === 0 ? 'text-left font-medium' : 'text-right'}`}
+                  >
+                    {typeof cell === 'number' ? formatCurrency(cell) : cell}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// Main component
+export default function AssistantPage() {
+  const [activeConversation, setActiveConversation] = useState<string | null>(null);
+  const [input, setInput] = useState('');
+  const [selectedModel, setSelectedModel] = useState<AIModel>('gpt-4-turbo-preview');
+  const [showModelSelector, setShowModelSelector] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [lastResponse, setLastResponse] = useState<AssistantResponse | null>(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [wasStopped, setWasStopped] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const modelSelectorRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const queryClient = useQueryClient();
+
+  // Fetch available models
+  const { data: modelsData } = useQuery({
+    queryKey: ['models'],
+    queryFn: () => api.getModels(),
+  });
+
+  const { data: conversationsData } = useQuery({
+    queryKey: ['conversations'],
+    queryFn: () => api.getConversations(),
+  });
+
+  const { data: messagesData, isLoading: messagesLoading } = useQuery({
+    queryKey: ['messages', activeConversation],
+    queryFn: () => activeConversation ? api.getMessages(activeConversation) : Promise.resolve({ messages: [] }),
+    enabled: !!activeConversation,
+  });
+
+  const createConversationMutation = useMutation({
+    mutationFn: () => api.createConversation(),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      setActiveConversation(data.conversation.id);
+    },
+  });
+
+  const deleteAllConversationsMutation = useMutation({
+    mutationFn: () => api.deleteAllConversations(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      setActiveConversation(null);
+      setLastResponse(null);
+    },
+  });
+
+  const sendMessageMutation = useMutation({
+    mutationFn: (text: string) => {
+      abortControllerRef.current = new AbortController();
+      setIsGenerating(true);
+      setWasStopped(false);
+      return api.sendMessage(activeConversation!, text, selectedModel, abortControllerRef.current.signal);
+    },
+    onSuccess: (response) => {
+      setLastResponse(response);
+      setIsGenerating(false);
+      abortControllerRef.current = null;
+      queryClient.invalidateQueries({ queryKey: ['messages', activeConversation] });
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+    },
+    onError: (error: Error) => {
+      setIsGenerating(false);
+      abortControllerRef.current = null;
+      if (error.name === 'AbortError' || error.message.includes('aborted')) {
+        setWasStopped(true);
+        queryClient.invalidateQueries({ queryKey: ['messages', activeConversation] });
+        return;
+      }
+      if (error.message.includes('404') || error.message.includes('not found')) {
+        setActiveConversation(null);
+        setLastResponse(null);
+        queryClient.invalidateQueries({ queryKey: ['conversations'] });
+        alert('The conversation was not found. Please start a new chat.');
+      }
+    },
+  });
+
+  const handleStopGeneration = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      setIsGenerating(false);
+      setWasStopped(true);
+    }
+  };
+
+  // Auto-resize textarea
+  useEffect(() => {
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+      textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 200) + 'px';
+    }
+  }, [input]);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (modelSelectorRef.current && !modelSelectorRef.current.contains(event.target as Node)) {
+        setShowModelSelector(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messagesData?.messages, lastResponse]);
+
+  const handleSend = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!input.trim() || isGenerating) return;
+    
+    setWasStopped(false);
+    
+    if (!activeConversation) {
+      try {
+        const result = await api.createConversation();
+        setActiveConversation(result.conversation.id);
+        queryClient.invalidateQueries({ queryKey: ['conversations'] });
+        const savedInput = input;
+        setInput('');
+        setLastResponse(null);
+        sendMessageMutation.mutate(savedInput);
+        return;
+      } catch (error) {
+        console.error('Failed to create conversation:', error);
+        return;
+      }
+    }
+
+    const conversationExists = conversationsData?.conversations?.some((conv: Conversation) => conv.id === activeConversation);
+    
+    if (!conversationExists) {
+      try {
+        const result = await api.createConversation();
+        setActiveConversation(result.conversation.id);
+        queryClient.invalidateQueries({ queryKey: ['conversations'] });
+        const savedInput = input;
+        setInput('');
+        setLastResponse(null);
+        sendMessageMutation.mutate(savedInput);
+        return;
+      } catch (error) {
+        console.error('Failed to create conversation:', error);
+        return;
+      }
+    }
+
+    queryClient.setQueryData(['messages', activeConversation], (old: { messages: Message[] } | undefined) => ({
+      messages: [
+        ...(old?.messages || []),
+        { id: 'temp-' + Date.now(), role: 'user', content: input, createdAt: new Date().toISOString() },
+      ],
+    }));
+
+    setLastResponse(null);
+    sendMessageMutation.mutate(input);
+    setInput('');
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  };
+
+  const handleSuggestion = (suggestion: string) => {
+    setInput(suggestion);
+    textareaRef.current?.focus();
+  };
+
+  const handleCopy = async (content: string, id: string) => {
+    await navigator.clipboard.writeText(content);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const parseMessageContent = (content: string | object): { text: string; data?: AssistantResponseData } => {
+    const extractFromObject = (obj: Record<string, unknown>): { text: string; data?: AssistantResponseData } => {
+      const text = (obj.text as string) || '';
+      const data = obj.data as AssistantResponseData | undefined;
+      return { text, data };
+    };
+
+    if (typeof content === 'object' && content !== null) {
+      return extractFromObject(content as Record<string, unknown>);
+    }
+
+    if (typeof content === 'string') {
+      const trimmed = content.trim();
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        try {
+          let parsed = JSON.parse(trimmed);
+          if (typeof parsed === 'string' && (parsed.startsWith('{') || parsed.startsWith('['))) {
+            try { parsed = JSON.parse(parsed); } catch { /* ignore */ }
+          }
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            return extractFromObject(parsed as Record<string, unknown>);
+          }
+        } catch {
+          const jsonMatch = trimmed.match(/^(.+?)(\{[\s\S]*\})\s*$/);
+          if (jsonMatch) {
+            try {
+              const embeddedJson = JSON.parse(jsonMatch[2]);
+              if (embeddedJson && typeof embeddedJson === 'object') {
+                return extractFromObject(embeddedJson as Record<string, unknown>);
+              }
+            } catch { /* ignore */ }
+          }
+        }
+      }
+      return { text: content };
+    }
+    return { text: String(content) };
+  };
+
+  const models = modelsData?.models || [
+    { id: 'gpt-4-turbo-preview' as AIModel, name: 'GPT-4 Turbo', description: 'Most capable' },
+    { id: 'gpt-4o' as AIModel, name: 'GPT-4o', description: 'Fast and capable' },
+    { id: 'gpt-4o-mini' as AIModel, name: 'GPT-4o Mini', description: 'Fast and affordable' },
+    { id: 'gpt-3.5-turbo' as AIModel, name: 'GPT-3.5 Turbo', description: 'Fastest' },
+  ];
+
+  const selectedModelInfo = models.find(m => m.id === selectedModel) || models[0];
+  const SelectedModelIcon = MODEL_CONFIG[selectedModel]?.icon || Brain;
+
+  // Quick prompts for welcome screen
+  const quickPrompts = [
+    { icon: '💰', text: 'How much did I spend last month?', color: 'hover:bg-amber-50 hover:border-amber-200 dark:hover:bg-amber-950 dark:hover:border-amber-800' },
+    { icon: '📊', text: 'Show my spending breakdown', color: 'hover:bg-blue-50 hover:border-blue-200 dark:hover:bg-blue-950 dark:hover:border-blue-800' },
+    { icon: '💡', text: 'How can I save more money?', color: 'hover:bg-emerald-50 hover:border-emerald-200 dark:hover:bg-emerald-950 dark:hover:border-emerald-800' },
+    { icon: '📈', text: 'Analyze my spending trends', color: 'hover:bg-purple-50 hover:border-purple-200 dark:hover:bg-purple-950 dark:hover:border-purple-800' },
+  ];
+
+  return (
+    <div className="h-[calc(100vh-4rem)] flex bg-white dark:bg-slate-950">
+      {/* Sidebar */}
+      <div className={`${sidebarCollapsed ? 'w-0' : 'w-64'} flex-shrink-0 transition-all duration-300 overflow-hidden border-r border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900`}>
+        <div className="h-full flex flex-col p-3">
+          {/* New Chat Button */}
+          <button
+            onClick={() => {
+              createConversationMutation.mutate();
+              setLastResponse(null);
+            }}
+            className="w-full flex items-center gap-3 px-3 py-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors mb-3"
+          >
+            <Plus className="h-4 w-4" />
+            <span className="text-sm font-medium">New chat</span>
+          </button>
+
+          {/* Conversations List */}
+          <div className="flex-1 overflow-y-auto space-y-1">
+            {conversationsData?.conversations?.length === 0 ? (
+              <div className="text-center py-8 text-muted-foreground">
+                <MessageSquare className="h-8 w-8 mx-auto mb-2 opacity-30" />
+                <p className="text-sm">No conversations</p>
+              </div>
+            ) : (
+              conversationsData?.conversations?.map((conv: Conversation) => (
+                <button
+                  key={conv.id}
+                  onClick={() => setActiveConversation(conv.id)}
+                  className={`w-full group flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left ${
+                    activeConversation === conv.id
+                      ? 'bg-slate-200 dark:bg-slate-700'
+                      : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <MessageSquare className="h-4 w-4 flex-shrink-0 opacity-60" />
+                  <span className="flex-1 truncate text-sm">{conv.title || 'New conversation'}</span>
+                </button>
+              ))
+            )}
+          </div>
+
+          {/* Bottom Actions */}
+          {conversationsData?.conversations && conversationsData.conversations.length > 0 && (
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-700">
+              <button
+                onClick={() => {
+                  if (confirm('Delete all conversations?')) {
+                    deleteAllConversationsMutation.mutate();
+                  }
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950 transition-colors"
+              >
+                <Trash2 className="h-4 w-4" />
+                <span className="text-sm">Clear all chats</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Sidebar Toggle */}
+      <button
+        onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+        className="absolute left-0 top-1/2 -translate-y-1/2 z-10 p-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-r-lg shadow-sm hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+        style={{ marginLeft: sidebarCollapsed ? 0 : '256px' }}
+      >
+        {sidebarCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+      </button>
+
+      {/* Main Chat Area */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Header */}
+        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-lg flex items-center justify-center">
+              <Bot className="h-4 w-4 text-white" />
+            </div>
+            <div>
+              <h1 className="font-semibold text-sm">Finance Assistant</h1>
+              <p className="text-xs text-muted-foreground">Powered by AI agents</p>
+            </div>
+          </div>
+
+          {/* Model Selector */}
+          <div className="relative" ref={modelSelectorRef}>
+            <button
+              onClick={() => setShowModelSelector(!showModelSelector)}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <SelectedModelIcon className={`h-4 w-4 ${MODEL_CONFIG[selectedModel]?.color}`} />
+              <span className="text-sm hidden sm:inline">{selectedModelInfo?.name}</span>
+              <ChevronDown className={`h-3 w-3 transition-transform ${showModelSelector ? 'rotate-180' : ''}`} />
+            </button>
+
+            {showModelSelector && (
+              <div className="absolute right-0 top-full mt-2 w-64 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 overflow-hidden">
+                <div className="p-1.5">
+                  {models.map((model: AIModelInfo) => {
+                    const config = MODEL_CONFIG[model.id];
+                    const ModelIcon = config?.icon || Brain;
+                    return (
+                      <button
+                        key={model.id}
+                        onClick={() => { setSelectedModel(model.id); setShowModelSelector(false); }}
+                        className={`w-full flex items-center gap-3 p-2.5 rounded-lg transition-colors ${
+                          selectedModel === model.id ? 'bg-emerald-50 dark:bg-emerald-900/30' : 'hover:bg-slate-50 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        <ModelIcon className={`h-4 w-4 ${config?.color}`} />
+                        <div className="flex-1 text-left">
+                          <div className="text-sm font-medium">{model.name}</div>
+                          <div className="text-xs text-muted-foreground">{model.description}</div>
+                        </div>
+                        {selectedModel === model.id && <Check className="h-4 w-4 text-emerald-500" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Messages Area */}
+        <div className="flex-1 overflow-y-auto">
+          <div className="max-w-3xl mx-auto px-4 py-6">
+            {!activeConversation || (messagesData?.messages?.length === 0 && !messagesLoading) ? (
+              /* Welcome Screen */
+              <div className="flex flex-col items-center justify-center min-h-[60vh]">
+                <div className="w-16 h-16 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-2xl flex items-center justify-center mb-6 shadow-lg">
+                  <Sparkles className="h-8 w-8 text-white" />
+                </div>
+                <h2 className="text-2xl font-semibold mb-2">How can I help you today?</h2>
+                <p className="text-muted-foreground text-center mb-8 max-w-md">
+                  I can analyze your spending, find savings opportunities, and help you make smarter financial decisions.
+                </p>
+
+                {/* Quick Prompts */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-xl">
+                  {quickPrompts.map((prompt) => (
+                    <button
+                      key={prompt.text}
+                      onClick={() => {
+                        if (!activeConversation) createConversationMutation.mutate();
+                        handleSuggestion(prompt.text);
+                      }}
+                      className={`flex items-center gap-3 p-4 rounded-xl border border-slate-200 dark:border-slate-700 transition-all ${prompt.color}`}
+                    >
+                      <span className="text-2xl">{prompt.icon}</span>
+                      <span className="text-sm text-left">{prompt.text}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Capabilities */}
+                <div className="mt-10 flex flex-wrap justify-center gap-6 text-sm text-muted-foreground">
+                  <div className="flex items-center gap-2">
+                    <BarChart3 className="h-4 w-4 text-blue-500" />
+                    <span>Spending Analysis</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <PiggyBank className="h-4 w-4 text-emerald-500" />
+                    <span>Savings Tips</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Target className="h-4 w-4 text-purple-500" />
+                    <span>Budget Planning</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Lightbulb className="h-4 w-4 text-amber-500" />
+                    <span>Smart Insights</span>
+                  </div>
+                </div>
+              </div>
+            ) : messagesLoading ? (
+              <div className="flex items-center justify-center py-12">
+                <div className="flex gap-1">
+                  <div className="w-2 h-2 bg-emerald-500 rounded-full animate-bounce" />
+                  <div className="w-2 h-2 bg-emerald-500 rounded-full animate-bounce" style={{ animationDelay: '0.1s' }} />
+                  <div className="w-2 h-2 bg-emerald-500 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }} />
+                </div>
+              </div>
+            ) : (
+              /* Messages */
+              <div className="space-y-6">
+                {messagesData?.messages?.map((msg: Message) => {
+                  const { text, data } = parseMessageContent(msg.content);
+                  return (
+                    <div key={msg.id} className={`flex gap-4 ${msg.role === 'user' ? 'justify-end' : ''}`}>
+                      {msg.role === 'assistant' && (
+                        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center flex-shrink-0">
+                          <Bot className="h-4 w-4 text-white" />
+                        </div>
+                      )}
+                      <div className={`group relative ${msg.role === 'user' ? 'max-w-[80%]' : 'flex-1 max-w-[calc(100%-3rem)]'}`}>
+                        <div className={`rounded-2xl px-4 py-3 ${
+                          msg.role === 'user'
+                            ? 'bg-emerald-500 text-white rounded-br-md'
+                            : 'bg-slate-100 dark:bg-slate-800 rounded-bl-md'
+                        }`}>
+                          {msg.role === 'assistant' ? (
+                            <MarkdownText text={text} />
+                          ) : (
+                            <div className="text-sm whitespace-pre-wrap">{text}</div>
+                          )}
+                        </div>
+                        {msg.role === 'assistant' && data && <DataVisualization data={data} />}
+                        {msg.role === 'assistant' && (
+                          <button
+                            onClick={() => handleCopy(text, msg.id)}
+                            className="absolute -bottom-6 left-0 text-xs text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1"
+                          >
+                            {copiedId === msg.id ? <><Check className="h-3 w-3" /> Copied</> : <><Copy className="h-3 w-3" /> Copy</>}
+                          </button>
+                        )}
+                      </div>
+                      {msg.role === 'user' && (
+                        <div className="w-8 h-8 rounded-lg bg-slate-200 dark:bg-slate-700 flex items-center justify-center flex-shrink-0">
+                          <User className="h-4 w-4" />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {/* Loading */}
+                {(sendMessageMutation.isPending || isGenerating) && (
+                  <div className="flex gap-4">
+                    <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center flex-shrink-0">
+                      <Bot className="h-4 w-4 text-white" />
+                    </div>
+                    <div className="flex-1 bg-slate-100 dark:bg-slate-800 rounded-2xl rounded-bl-md px-4 py-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <div className="flex gap-1">
+                            <div className="w-2 h-2 bg-emerald-500 rounded-full animate-bounce" />
+                            <div className="w-2 h-2 bg-emerald-500 rounded-full animate-bounce" style={{ animationDelay: '0.1s' }} />
+                            <div className="w-2 h-2 bg-emerald-500 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }} />
+                          </div>
+                          <span className="text-sm text-muted-foreground">Thinking...</span>
+                        </div>
+                        <button
+                          onClick={handleStopGeneration}
+                          className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 rounded-md transition-colors"
+                        >
+                          <Square className="h-3 w-3 fill-current" />
+                          Stop
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Stopped */}
+                {wasStopped && !isGenerating && (
+                  <div className="flex gap-4">
+                    <div className="w-8 h-8 rounded-lg bg-slate-200 dark:bg-slate-700 flex items-center justify-center flex-shrink-0">
+                      <StopCircle className="h-4 w-4 text-slate-500" />
+                    </div>
+                    <div className="bg-slate-100 dark:bg-slate-800 rounded-2xl rounded-bl-md px-4 py-3">
+                      <span className="text-sm text-muted-foreground">Response stopped</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Suggestions */}
+                {lastResponse?.suggestions && lastResponse.suggestions.length > 0 && !isGenerating && (
+                  <div className="flex flex-wrap gap-2 ml-12">
+                    {lastResponse.suggestions.map((suggestion) => (
+                      <button
+                        key={suggestion}
+                        onClick={() => handleSuggestion(suggestion)}
+                        className="px-3 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-full hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                      >
+                        {suggestion}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div ref={messagesEndRef} />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Input Area */}
+        <div className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4">
+          <div className="max-w-3xl mx-auto">
+            <form onSubmit={handleSend} className="relative">
+              <div className="relative flex items-end bg-slate-100 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 focus-within:border-emerald-500 focus-within:ring-1 focus-within:ring-emerald-500 transition-all">
+                <textarea
+                  ref={textareaRef}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder="Ask about your finances..."
+                  disabled={isGenerating}
+                  rows={1}
+                  className="flex-1 bg-transparent px-4 py-3 text-sm resize-none focus:outline-none max-h-[200px] disabled:opacity-50"
+                  style={{ minHeight: '44px' }}
+                />
+                <div className="flex items-center gap-2 p-2">
+                  {isGenerating ? (
+                    <button
+                      type="button"
+                      onClick={handleStopGeneration}
+                      className="p-2 bg-slate-600 hover:bg-slate-700 text-white rounded-lg transition-colors"
+                    >
+                      <Square className="h-4 w-4 fill-current" />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={!input.trim()}
+                      className="p-2 bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-300 disabled:dark:bg-slate-600 text-white rounded-lg transition-colors disabled:cursor-not-allowed"
+                    >
+                      <Send className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <p className="text-xs text-center text-muted-foreground mt-2">
+                Press Enter to send, Shift+Enter for new line
+              </p>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

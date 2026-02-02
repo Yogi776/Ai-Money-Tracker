@@ -1,0 +1,44 @@
+version: '3.8'
+
+# Test environment configuration for CI/CD
+
+services:
+  postgres-test:
+    image: pgvector/pgvector:pg16
+    container_name: money-tracker-db-test
+    environment:
+      POSTGRES_USER: moneytracker_test
+      POSTGRES_PASSWORD: moneytracker_test_secret
+      POSTGRES_DB: moneytracker_test
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U moneytracker_test -d moneytracker_test"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - money-tracker-test-network
+
+  redis-test:
+    image: redis:7-alpine
+    container_name: money-tracker-redis-test
+    ports:
+      - "6380:6379"
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - money-tracker-test-network
+
+networks:
+  money-tracker-test-network:
+    driver: bridge

@@ -1,0 +1,740 @@
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4001';
+
+interface ApiError {
+  code: string;
+  message: string;
+  details?: unknown;
+}
+
+class ApiClient {
+  private baseUrl: string;
+
+  constructor(baseUrl: string) {
+    this.baseUrl = baseUrl;
+  }
+
+  private async request<T>(
+    endpoint: string,
+    options: RequestInit = {}
+  ): Promise<T> {
+    const url = `${this.baseUrl}${endpoint}`;
+    
+    const config: RequestInit = {
+      ...options,
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...options.headers,
+      },
+    };
+
+    const response = await fetch(url, config);
+
+    if (!response.ok) {
+      const errorBody = await response.json().catch(() => ({
+        code: 'UNKNOWN_ERROR',
+        message: 'An unexpected error occurred',
+      }));
+      
+      // Create an error with status code info
+      const error: ApiError & { status?: number } = {
+        ...errorBody,
+        status: response.status,
+      };
+      
+      // Add status code to message for easier error handling
+      if (response.status === 404) {
+        error.message = `404: ${errorBody.message || 'Resource not found'}`;
+      }
+      
+      throw error;
+    }
+
+    if (response.status === 204) {
+      return {} as T;
+    }
+
+    return response.json();
+  }
+
+  // Auth
+  async signup(email: string, password: string) {
+    return this.request<{ user: User; message: string }>('/api/v1/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+  }
+
+  async login(email: string, password: string) {
+    return this.request<{ user: User; message: string }>('/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+  }
+
+  async logout() {
+    return this.request<{ message: string }>('/api/v1/auth/logout', {
+      method: 'POST',
+    });
+  }
+
+  async getMe() {
+    return this.request<{ user: User }>('/api/v1/auth/me');
+  }
+
+  // Categories
+  async getCategories(type?: 'expense' | 'income') {
+    const params = type ? `?type=${type}` : '';
+    return this.request<{ categories: Category[] }>(`/api/v1/categories${params}`);
+  }
+
+  async createCategory(data: { name: string; type: 'expense' | 'income' }) {
+    return this.request<{ category: Category }>('/api/v1/categories', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteCategory(id: string) {
+    return this.request('/api/v1/categories/' + id, { method: 'DELETE' });
+  }
+
+  // Transactions
+  async getTransactions(params: TransactionParams = {}) {
+    const searchParams = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined) searchParams.append(key, String(value));
+    });
+    const query = searchParams.toString();
+    return this.request<PaginatedTransactions>(`/api/v1/transactions${query ? '?' + query : ''}`);
+  }
+
+  async createTransaction(data: CreateTransactionData) {
+    return this.request<{ transaction: Transaction }>('/api/v1/transactions', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateTransaction(id: string, data: Partial<CreateTransactionData>) {
+    return this.request<{ transaction: Transaction }>('/api/v1/transactions/' + id, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteTransaction(id: string) {
+    return this.request('/api/v1/transactions/' + id, { method: 'DELETE' });
+  }
+
+  // Recurring
+  async getRecurringRules(params: { isActive?: boolean } = {}) {
+    const searchParams = new URLSearchParams();
+    if (params.isActive !== undefined) searchParams.append('isActive', String(params.isActive));
+    const query = searchParams.toString();
+    return this.request<{ rules: RecurringRule[] }>(`/api/v1/recurring${query ? '?' + query : ''}`);
+  }
+
+  async getRecurringRuleById(id: string) {
+    return this.request<{ rule: RecurringRule }>(`/api/v1/recurring/${id}`);
+  }
+
+  async createRecurringRule(data: CreateRecurringData) {
+    return this.request<{ rule: RecurringRule }>('/api/v1/recurring', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateRecurringRule(id: string, data: Partial<CreateRecurringData>) {
+    return this.request<{ rule: RecurringRule }>(`/api/v1/recurring/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteRecurringRule(id: string) {
+    return this.request(`/api/v1/recurring/${id}`, { method: 'DELETE' });
+  }
+
+  async pauseRecurringRule(id: string) {
+    return this.request<{ rule: RecurringRule }>(`/api/v1/recurring/${id}/pause`, {
+      method: 'POST',
+    });
+  }
+
+  async resumeRecurringRule(id: string) {
+    return this.request<{ rule: RecurringRule }>(`/api/v1/recurring/${id}/resume`, {
+      method: 'POST',
+    });
+  }
+
+  async runDueRecurring() {
+    return this.request<{ generated: number; transactions: unknown[] }>('/api/v1/recurring/run-due', {
+      method: 'POST',
+    });
+  }
+
+  async getSchedulerStatus() {
+    return this.request<{ 
+      scheduler: { 
+        isRunning: boolean; 
+        jobs: { name: string; running: boolean }[] 
+      }; 
+      message: string 
+    }>('/api/v1/recurring/scheduler/status');
+  }
+
+  async triggerScheduler() {
+    return this.request<{ success: boolean; processed: number; errors: number; message: string }>(
+      '/api/v1/recurring/scheduler/trigger',
+      { method: 'POST' }
+    );
+  }
+
+  // Analytics
+  async getSummary(params: { period?: string; from?: string; to?: string } = {}) {
+    const searchParams = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value) searchParams.append(key, value);
+    });
+    const query = searchParams.toString();
+    return this.request<{ summary: SummaryData[] }>(`/api/v1/analytics/summary${query ? '?' + query : ''}`);
+  }
+
+  async getCategoryBreakdown(params: { from?: string; to?: string; type?: string } = {}) {
+    const searchParams = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value) searchParams.append(key, value);
+    });
+    const query = searchParams.toString();
+    return this.request<{ categories: CategoryBreakdown[] }>(`/api/v1/analytics/categories${query ? '?' + query : ''}`);
+  }
+
+  async getTrends(params: { interval?: string; from?: string; to?: string } = {}) {
+    const searchParams = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value) searchParams.append(key, value);
+    });
+    const query = searchParams.toString();
+    return this.request<{ trends: TrendData[] }>(`/api/v1/analytics/trends${query ? '?' + query : ''}`);
+  }
+
+  async getTopMerchants(params: { limit?: number; from?: string; to?: string } = {}) {
+    const searchParams = new URLSearchParams();
+    if (params.limit) searchParams.append('limit', String(params.limit));
+    if (params.from) searchParams.append('from', params.from);
+    if (params.to) searchParams.append('to', params.to);
+    const query = searchParams.toString();
+    return this.request<{ merchants: TopMerchant[] }>(`/api/v1/analytics/top-merchants${query ? '?' + query : ''}`);
+  }
+
+  // Forecast
+  async runForecast(month?: string) {
+    const params = month ? `?month=${month}` : '';
+    return this.request<{ forecast: Forecast }>(`/api/v1/forecast/run${params}`, {
+      method: 'POST',
+    });
+  }
+
+  async getLatestForecast() {
+    return this.request<{ forecast: Forecast | null }>('/api/v1/forecast/latest');
+  }
+
+  // Search
+  async search(params: SearchParams) {
+    const searchParams = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined) searchParams.append(key, String(value));
+    });
+    return this.request<SearchResponse>(`/api/v1/search?${searchParams.toString()}`);
+  }
+
+  async getSearchSuggestions(query: string) {
+    return this.request<SearchSuggestions>(`/api/v1/search/suggestions?q=${encodeURIComponent(query)}`);
+  }
+
+  async getSavedSearches() {
+    return this.request<{ savedSearches: SavedSearch[] }>('/api/v1/search/saved');
+  }
+
+  async createSavedSearch(data: { name: string; query: string; filters?: Record<string, any> }) {
+    return this.request<{ savedSearch: SavedSearch }>('/api/v1/search/saved', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteSavedSearch(id: string) {
+    return this.request<{ message: string }>(`/api/v1/search/saved/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
+  // Assistant
+  async createConversation(title?: string) {
+    return this.request<{ conversation: Conversation }>('/api/v1/assistant/conversations', {
+      method: 'POST',
+      body: JSON.stringify({ title }),
+    });
+  }
+
+  async getConversations() {
+    return this.request<{ conversations: Conversation[] }>('/api/v1/assistant/conversations');
+  }
+
+  async getMessages(conversationId: string) {
+    return this.request<{ messages: Message[] }>(`/api/v1/assistant/conversations/${conversationId}/messages`);
+  }
+
+  async sendMessage(conversationId: string, text: string, model?: AIModel, signal?: AbortSignal) {
+    return this.request<AssistantResponse>(`/api/v1/assistant/conversations/${conversationId}/message`, {
+      method: 'POST',
+      body: JSON.stringify({ text, model }),
+      signal,
+    });
+  }
+
+  async getModels() {
+    return this.request<ModelsResponse>('/api/v1/assistant/models');
+  }
+
+  async deleteAllConversations() {
+    return this.request<{ message: string; deletedCount: number }>('/api/v1/assistant/conversations/all', {
+      method: 'DELETE',
+    });
+  }
+
+  // Budgets
+  async getBudgets(params?: { isActive?: boolean; period?: BudgetPeriod }) {
+    const searchParams = new URLSearchParams();
+    if (params?.isActive !== undefined) searchParams.append('isActive', String(params.isActive));
+    if (params?.period) searchParams.append('period', params.period);
+    const query = searchParams.toString();
+    return this.request<{ budgets: Budget[] }>(`/api/v1/budgets${query ? `?${query}` : ''}`);
+  }
+
+  async getBudgetSummary() {
+    return this.request<BudgetSummary>('/api/v1/budgets/summary');
+  }
+
+  async getBudgetById(id: string) {
+    return this.request<{ budget: Budget }>(`/api/v1/budgets/${id}`);
+  }
+
+  async createBudget(data: CreateBudgetData) {
+    return this.request<{ budget: Budget }>('/api/v1/budgets', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateBudget(id: string, data: UpdateBudgetData) {
+    return this.request<{ budget: Budget }>(`/api/v1/budgets/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteBudget(id: string) {
+    return this.request(`/api/v1/budgets/${id}`, { method: 'DELETE' });
+  }
+
+  // Gamification
+  async getUserStreak() {
+    return this.request<{ streak: UserStreak }>('/api/v1/gamification/streak');
+  }
+
+  async getStreakStatus() {
+    return this.request<StreakStatus>('/api/v1/gamification/streak/status');
+  }
+
+  async useStreakFreeze() {
+    return this.request<{ success: boolean; message: string; freezesRemaining: number }>(
+      '/api/v1/gamification/streak/freeze',
+      { method: 'POST' }
+    );
+  }
+
+  async restoreStreak() {
+    return this.request<{ success: boolean; message: string; streak: UserStreak; monthlyRestoresRemaining: number }>(
+      '/api/v1/gamification/streak/restore',
+      { method: 'POST' }
+    );
+  }
+
+  async getUserBadges() {
+    return this.request<{ badges: UserBadge[] }>('/api/v1/gamification/badges');
+  }
+
+  async getAllBadges() {
+    return this.request<{ badges: Badge[] }>('/api/v1/gamification/badges/all');
+  }
+}
+
+export const api = new ApiClient(API_URL);
+
+// Types
+export interface User {
+  id: string;
+  email: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  type: 'expense' | 'income';
+  isSystemDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TransactionMode = 'online' | 'offline';
+
+export interface Transaction {
+  id: string;
+  type: 'expense' | 'income';
+  amount: number;
+  currency: string;
+  occurredAt: string;
+  categoryId: string;
+  category?: { id: string; name: string; type: string };
+  merchant: string | null;
+  notes: string | null;
+  paymentMethod: string | null;
+  transactionMode: TransactionMode | null;
+  platform: string | null;
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TransactionParams {
+  page?: number;
+  limit?: number;
+  from?: string;
+  to?: string;
+  type?: 'expense' | 'income';
+  categoryId?: string;
+  q?: string;
+  minAmount?: number;
+  maxAmount?: number;
+}
+
+export interface PaginatedTransactions {
+  transactions: Transaction[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export interface CreateTransactionData {
+  type: 'expense' | 'income';
+  amount: number;
+  categoryId: string;
+  occurredAt: string;
+  merchant?: string;
+  notes?: string;
+  paymentMethod?: string;
+  transactionMode?: TransactionMode;
+  platform?: string;
+  tags?: string[];
+}
+
+export interface RecurringRule {
+  id: string;
+  name: string;
+  type: 'expense' | 'income';
+  amount: number;
+  currency: string;
+  categoryId: string;
+  category?: { id: string; name: string; type: string };
+  merchant: string | null;
+  notes: string | null;
+  tags: string[];
+  frequency: RecurringFrequency;
+  interval: number;
+  dayOfMonth: number | null;
+  dayOfWeek: number | null;
+  startDate: string;
+  endDate: string | null;
+  nextRunAt: string;
+  lastRunAt: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type RecurringFrequency = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
+
+export interface CreateRecurringData {
+  name: string;
+  type: 'expense' | 'income';
+  amount: number;
+  categoryId: string;
+  frequency: RecurringFrequency;
+  interval?: number;
+  dayOfMonth?: number;
+  dayOfWeek?: number;
+  startDate: string;
+  endDate?: string;
+  merchant?: string;
+  notes?: string;
+  tags?: string[];
+}
+
+export interface SummaryData {
+  period: string;
+  totalIncome: number;
+  totalExpense: number;
+  netSavings: number;
+  transactionCount: number;
+}
+
+export interface CategoryBreakdown {
+  categoryId: string;
+  categoryName: string;
+  type: 'expense' | 'income';
+  total: number;
+  count: number;
+  percentage: number;
+}
+
+export interface TrendData {
+  period: string;
+  income: number;
+  expense: number;
+  net: number;
+}
+
+export interface TopMerchant {
+  merchant: string;
+  total: number;
+  count: number;
+  percentage: number;
+}
+
+export interface Forecast {
+  id: string;
+  periodStart: string;
+  periodEnd: string;
+  totalPredicted: number;
+  confidence: number;
+  lowConfidence: boolean;
+  byCategory: {
+    categoryId: string;
+    categoryName: string;
+    predicted: number;
+    confidence: number;
+    trend: string;
+  }[];
+}
+
+export interface SearchParams {
+  query: string;
+  mode?: 'keyword' | 'semantic' | 'hybrid';
+  type?: 'expense' | 'income';
+  categoryId?: string;
+  paymentMethod?: string;
+  platform?: string;
+  transactionMode?: 'online' | 'offline';
+  minAmount?: number;
+  maxAmount?: number;
+  from?: string;
+  to?: string;
+  sortBy?: 'date' | 'amount' | 'relevance';
+  sortOrder?: 'asc' | 'desc';
+  page?: number;
+  limit?: number;
+}
+
+export interface SearchResponse {
+  results: SearchResult[];
+  total: number;
+  query: string;
+  mode: string;
+}
+
+export interface SearchResult {
+  id: string;
+  type: 'expense' | 'income';
+  amount: number;
+  currency?: string;
+  occurredAt: string;
+  categoryId?: string;
+  categoryName: string;
+  merchant: string | null;
+  notes: string | null;
+  tags?: string[];
+  paymentMethod?: string | null;
+  platform?: string | null;
+  transactionMode?: 'online' | 'offline' | null;
+  score: number;
+}
+
+export interface SearchSuggestions {
+  merchants: { name: string; count: number }[];
+  categories: { name: string; count: number }[];
+  tags: { name: string; count: number }[];
+}
+
+export interface SavedSearch {
+  id: string;
+  name: string;
+  query: string;
+  filters: Record<string, any> | null;
+  createdAt: string;
+}
+
+export interface Conversation {
+  id: string;
+  title: string | null;
+  messageCount?: number;
+  lastMessage?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Message {
+  id: string;
+  role: 'user' | 'assistant' | 'system' | 'tool';
+  content: string | object;
+  createdAt: string;
+}
+
+export interface AssistantResponse {
+  message: Message;
+  data?: { type: string; value: unknown };
+  suggestions?: string[];
+}
+
+// AI Models
+export type AIModel = 'gpt-4-turbo-preview' | 'gpt-4o' | 'gpt-4o-mini' | 'gpt-3.5-turbo';
+
+export interface AIModelInfo {
+  id: AIModel;
+  name: string;
+  description: string;
+}
+
+export interface ModelsResponse {
+  models: AIModelInfo[];
+  openaiEnabled: boolean;
+  defaultModel: AIModel;
+}
+
+// Budgets
+export type BudgetPeriod = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
+
+export interface Budget {
+  id: string;
+  userId: string;
+  categoryId: string;
+  category: { id: string; name: string; type: string };
+  amountLimit: number;
+  period: BudgetPeriod;
+  alertAt: number;
+  isActive: boolean;
+  spent: number;
+  remaining: number;
+  percentUsed: number;
+  isOverBudget: boolean;
+  isNearLimit: boolean;
+  periodStart: string;
+  periodEnd: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateBudgetData {
+  categoryId: string;
+  amountLimit: number;
+  period?: BudgetPeriod;
+  alertAt?: number;
+}
+
+export interface UpdateBudgetData {
+  amountLimit?: number;
+  period?: BudgetPeriod;
+  alertAt?: number;
+  isActive?: boolean;
+}
+
+export interface BudgetSummary {
+  totalBudgets: number;
+  totalBudgeted: number;
+  totalSpent: number;
+  overBudgetCount: number;
+  nearLimitCount: number;
+  budgets: Budget[];
+}
+
+// Gamification
+export interface UserStreak {
+  id: string;
+  userId: string;
+  currentStreak: number;
+  longestStreak: number;
+  lastActivityDate: string | null;
+  totalTransactions: number;
+  // Streak Freeze
+  streakFreezeAvailable: number;
+  streakFreezeUsedAt: string | null;
+  lastFreezeResetAt: string | null;
+  // Streak Restore
+  streakLostAt: string | null;
+  previousStreak: number;
+  restoredCount: number;
+  // Monthly restore limit
+  monthlyRestoresUsed: number;
+  monthlyRestoreResetAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Milestone {
+  days: number;
+  name: string;
+  icon: string;
+  special: boolean;
+}
+
+export interface MilestoneProgress {
+  current: Milestone | null;
+  next: Milestone | null;
+  daysToNext: number | null;
+}
+
+export interface StreakStatus extends UserStreak {
+  hoursUntilExpiry: number;
+  isExpiring: boolean;
+  hasExpired: boolean;
+  milestone: MilestoneProgress | null;
+  canRestore: boolean;
+  canUseFreeze: boolean;
+  allMilestones: Milestone[];
+  monthlyRestoresRemaining: number;
+  maxMonthlyRestores: number;
+}
+
+export interface Badge {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  icon: string;
+  requirement: { type: string; value: number };
+}
+
+export interface UserBadge {
+  id: string;
+  userId: string;
+  badgeId: string;
+  badge: Badge;
+  earnedAt: string;
+}
