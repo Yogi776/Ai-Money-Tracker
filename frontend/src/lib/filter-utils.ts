@@ -23,7 +23,7 @@ export const AMOUNT_PRESETS = [
   { id: '1000_5000', label: '₹1,000 - ₹5,000', min: 1000, max: 5000 },
   { id: '5000_10000', label: '₹5,000 - ₹10,000', min: 5000, max: 10000 },
   { id: 'above_10000', label: 'Above ₹10,000', min: 10000, max: undefined },
-  { id: 'custom', label: 'Custom Range' },
+  { id: 'custom', label: 'Custom Range', min: undefined, max: undefined },
 ] as const;
 
 export type AmountPresetId = typeof AMOUNT_PRESETS[number]['id'];
