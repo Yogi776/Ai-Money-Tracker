@@ -1272,9 +1272,24 @@ export default function AssistantPage() {
       setRetryCount(0);
       setLastFailedMessage(null);
       abortControllerRef.current = null;
-      // Use the captured conversationId, not activeConversation
-      queryClient.invalidateQueries({ queryKey: queryKeys.assistant.messages(targetConversationId) });
+      
+      // IMMEDIATE cache update - add assistant message directly (no extra network request)
+      // This eliminates the lag caused by invalidateQueries triggering a refetch
+      queryClient.setQueryData(
+        queryKeys.assistant.messages(targetConversationId),
+        (old: { messages: Message[] } | undefined) => ({
+          messages: [
+            // Keep existing messages, remove temp optimistic message
+            ...(old?.messages?.filter(m => !m.id.startsWith('temp-')) || []),
+            // Add the new assistant message immediately
+            response.message,
+          ],
+        })
+      );
+      
+      // Only invalidate conversations (for sidebar title update) - lightweight
       queryClient.invalidateQueries({ queryKey: queryKeys.assistant.conversations() });
+      
       // If user switched away, switch back to the conversation that got the response
       if (activeConversation !== targetConversationId) {
         setActiveConversation(targetConversationId);
@@ -1399,36 +1414,9 @@ export default function AssistantPage() {
       }
     }
 
-    const conversationExists = conversationsData?.conversations?.some((conv: Conversation) => conv.id === activeConversation);
+    // activeConversation is set - trust it exists (it was just created or selected by user)
+    // If it was deleted, the backend will return 404 and onError handler will reset state
     
-    if (!conversationExists) {
-      try {
-        const savedInput = input;
-        setInput('');
-        const result = await api.createConversation();
-        const newConversationId = result.conversation.id;
-        setActiveConversation(newConversationId);
-        // Set ref immediately to block "New chat" clicks
-        pendingRequestConversationRef.current = newConversationId;
-        setPendingConversationId(newConversationId);
-        // Add optimistic message for the new conversation
-        queryClient.setQueryData(queryKeys.assistant.messages(newConversationId), {
-          messages: [
-            { id: 'temp-' + Date.now(), role: 'user', content: savedInput, createdAt: new Date().toISOString() },
-          ],
-        });
-        setLastResponse(null);
-        sendMessageMutation.mutate({ text: savedInput, conversationId: newConversationId });
-        return;
-      } catch (error) {
-        console.error('Failed to create conversation:', error);
-        setIsGenerating(false);
-        pendingRequestConversationRef.current = null;
-        setPendingConversationId(null);
-        return;
-      }
-    }
-
     // Capture the current conversation ID before any state changes
     const currentConversationId = activeConversation;
     const savedInput = input;
@@ -1543,7 +1531,9 @@ export default function AssistantPage() {
             onClick={() => {
               // Use ref for immediate sync check + state for UI
               if (pendingRequestConversationRef.current || pendingConversationId || isGenerating) return;
-              createConversationMutation.mutate();
+              // Just reset UI state - handleSend will create conversation when user sends first message
+              // This prevents race condition that caused duplicate conversations
+              setActiveConversation(null);
               setLastResponse(null);
             }}
             disabled={!!pendingConversationId || isGenerating || !!pendingRequestConversationRef.current}
