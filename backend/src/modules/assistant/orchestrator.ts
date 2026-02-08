@@ -7,12 +7,25 @@ import { goalAgent } from './agents/goal-agent.js';
 import { scenarioAgent } from './agents/scenario-agent.js';
 import { advisorAgent } from './agents/advisor-agent.js';
 import { benchmarkAgent } from './agents/benchmark-agent.js';
+import { investmentAgent } from './agents/investment-agent.js';
+import { subscriptionAgent } from './agents/subscription-agent.js';
 import { ForecastAnalysis } from '../forecast/forecast.schema.js';
 import { openaiService, AIModelId, AVAILABLE_MODELS } from '../../services/openai.service.js';
 import { smartErrorHandler } from './services/error-handler.js';
 import { intentClassifier, ClassifiedIntent } from './intent-classifier.js';
 import { logger } from '../../utils/logger.js';
 import { cacheService } from '../../services/cache.service.js';
+import crypto from 'crypto';
+
+// Cache TTL
+const OPENAI_RESPONSE_CACHE_TTL = 300; // 5 minutes for OpenAI responses
+
+/**
+ * Create a hash for cache key generation
+ */
+function hashString(str: string): string {
+  return crypto.createHash('sha256').update(str).digest('hex').substring(0, 16);
+}
 
 // MCP Orchestrator - Routes queries to appropriate agents using Intent Classification
 export class AssistantOrchestrator {
@@ -33,13 +46,30 @@ export class AssistantOrchestrator {
           { role: 'user' as const, content: query },
         ];
 
+        // Create cache key from query + recent context hash
+        const contextHash = hashString(messages.slice(-3).map(m => m.content).join('|'));
+        const queryHash = hashString(query);
+        const cacheKey = `openai:${userId}:${model || 'default'}:${queryHash}:${contextHash}`;
+
+        // Try to get cached response (5 min TTL)
+        const cachedResponse = await cacheService.get<OrchestratorResponse>(cacheKey);
+        if (cachedResponse) {
+          logger.debug({ userId, cacheKey }, 'OpenAI response cache hit');
+          return cachedResponse;
+        }
+
         const response = await openaiService.chat(userId, messages, model);
         
-        return {
+        const result: OrchestratorResponse = {
           text: response.text,
           data: response.data,
           suggestions: this.generateSuggestions(query),
         };
+
+        // Cache the response
+        await cacheService.set(cacheKey, result, OPENAI_RESPONSE_CACHE_TTL);
+        
+        return result;
       } catch (error) {
         logger.warn({ error }, 'OpenAI error, falling back to keyword-based system');
         // Fall through to keyword-based system
@@ -98,6 +128,12 @@ export class AssistantOrchestrator {
       case 'benchmark':
         return this.handleBenchmarkQuery(userId, entities.category);
       
+      case 'investment':
+        return this.handleInvestmentQuery(userId, query, entities);
+      
+      case 'subscription':
+        return this.handleSubscriptionQuery(userId, query);
+      
       default:
         // Check confidence - if too low, show help
         if (classifiedIntent.confidence < 20) {
@@ -136,6 +172,8 @@ export class AssistantOrchestrator {
     response += `- **Scenarios**: "What if I reduce dining by 20%?"\n`;
     response += `- **Benchmarks**: "Am I spending too much on food?"\n`;
     response += `- **Advice**: "Give me financial advice"\n`;
+    response += `- **Investments**: "Where should I invest ₹25,000/month?"\n`;
+    response += `- **Subscriptions**: "Show my subscriptions"\n`;
     
     return response;
   }
@@ -493,6 +531,11 @@ I can help you understand your finances better. Here are some things you can ask
 • "Get my financial health score"
 • "What should my emergency fund be?"
 • "Give me personalized financial advice"
+
+**💹 Investment Suggestions:**
+• "Where should I invest ₹25,000/month?"
+• "Suggest investment allocation for medium risk"
+• "What returns can I expect from SIP in 7 years?"
 
 What would you like to know?`,
       data: null,
@@ -931,6 +974,437 @@ What would you like to know?`,
         suggestions: errorResponse.alternativeQueries,
       };
     }
+  }
+
+  private async handleInvestmentQuery(
+    _userId: string,
+    originalQuery: string,
+    entities: ClassifiedIntent['extractedEntities']
+  ): Promise<OrchestratorResponse> {
+    try {
+      const lowerQuery = originalQuery.toLowerCase();
+      
+      // Check if user is asking for specific fund recommendations
+      const isAskingForSpecificFunds = /(?:best|top|good|recommended|suggest|which)\s+(?:mutual\s+)?funds?|fund\s+names?|specific\s+funds?|fund\s+recommendation/i.test(lowerQuery);
+      
+      if (isAskingForSpecificFunds && !lowerQuery.includes('category') && !lowerQuery.includes('type')) {
+        return this.handleSpecificFundQuery();
+      }
+      
+      // Parse investment-related parameters from query and entities
+      const params = this.parseInvestmentParams(originalQuery, entities);
+      
+      // Get full investment recommendation
+      const recommendation = investmentAgent.getFullRecommendation(params);
+      
+      // Format the response
+      const text = this.formatInvestmentResponse(recommendation);
+      
+      return {
+        text,
+        data: { type: 'investment_recommendation', ...recommendation },
+        suggestions: [
+          'What if I increase my monthly investment?',
+          'Show returns for different risk levels',
+          'How should I rebalance my portfolio?',
+        ],
+      };
+    } catch (error) {
+      const errorResponse = smartErrorHandler.handleError(error, { queryType: 'investment' });
+      return {
+        text: `${errorResponse.userMessage}\n\n${errorResponse.suggestion}`,
+        data: null,
+        suggestions: errorResponse.alternativeQueries,
+      };
+    }
+  }
+
+  /**
+   * Handle queries asking for specific fund recommendations
+   * Explains why we can't recommend specific funds and provides guidance
+   */
+  private handleSpecificFundQuery(): OrchestratorResponse {
+    const response = `## 🔒 About Specific Fund Recommendations
+
+I cannot recommend **specific mutual fund names** (like "HDFC Top 100" or "SBI Bluechip") because:
+
+1. **Regulatory Compliance**: Only SEBI-registered Investment Advisors (RIAs) can provide specific security recommendations
+2. **Personalization**: The "best" fund depends on your unique financial situation, goals, and risk tolerance
+3. **Dynamic Markets**: Fund performance changes constantly - what's best today may not be best tomorrow
+
+---
+
+### ✅ What I CAN Help You With
+
+**1. Asset Allocation Strategy**
+- How much to put in equity vs debt vs gold
+- Risk-adjusted allocation based on your age and goals
+
+**2. Fund Category Guidance**
+I can suggest **types/categories** of funds to consider:
+- 📈 Large Cap (stable, top 100 companies)
+- 📊 Index Funds (low cost, tracks Nifty/Sensex)
+- 🏦 Debt Funds (stable returns, lower risk)
+- ⚖️ Hybrid/Balanced Funds (mix of equity and debt)
+
+**3. Fund Selection Criteria**
+When YOU select funds, look for:
+- ✅ Expense ratio < 1% (or < 0.2% for index funds)
+- ✅ AUM > ₹500 Cr for equity, > ₹1000 Cr for debt
+- ✅ Fund age > 3 years with consistent track record
+- ✅ Fund manager tenure > 2 years
+- ✅ Top quartile category rank over 3-5 years
+
+---
+
+### 🛠️ Helpful Resources for Fund Research
+- **Value Research**: valueresearchonline.com
+- **Morningstar India**: morningstar.in
+- **MoneyControl**: moneycontrol.com/mutual-funds
+- **AMFI India**: amfiindia.com
+
+---
+
+### 💡 Recommended Next Steps
+
+Tell me your monthly investment amount and I'll provide:
+- Personalized asset allocation
+- Fund category suggestions
+- Return projections for different horizons
+
+> 📋 **Example**: "I want to invest ₹20,000/month with medium risk for 7 years"
+
+⚠️ **Disclaimer**: This is educational information, not financial advice. Please consult a SEBI-registered advisor for personalized recommendations.`;
+
+    return {
+      text: response,
+      data: { 
+        type: 'fund_recommendation_guidance',
+        reason: 'regulatory_compliance',
+        canProvide: ['asset_allocation', 'fund_categories', 'selection_criteria', 'return_projections'],
+        cannotProvide: ['specific_fund_names', 'buy_sell_signals', 'market_timing'],
+      },
+      suggestions: [
+        'Suggest allocation for ₹20,000/month with medium risk',
+        'What fund categories should I consider?',
+        'How do I compare mutual funds?',
+        'Show me return projections for 7 years',
+      ],
+    };
+  }
+
+  private parseInvestmentParams(query: string, entities: ClassifiedIntent['extractedEntities']): {
+    monthlyInvestableAmount: number;
+    age?: number;
+    riskTolerance?: 'low' | 'medium' | 'high';
+    investmentHorizons?: (3 | 5 | 7 | 11)[];
+    emergencyFundStatus?: 'none' | 'partial' | 'adequate';
+    goals?: ('wealth_building' | 'house' | 'education' | 'retirement' | 'emergency_fund')[];
+  } {
+    const lowerQuery = query.toLowerCase();
+    
+    // Extract amount from query or entities
+    let amount = entities.amount || 10000; // Default to ₹10,000
+    const amountMatch = lowerQuery.match(/(?:rs\.?|₹|inr)?\s*(\d+(?:,\d+)*(?:\.\d+)?)/i);
+    if (amountMatch) {
+      amount = parseFloat(amountMatch[1].replace(/,/g, ''));
+    }
+    
+    // Extract age
+    let age: number | undefined;
+    const ageMatch = lowerQuery.match(/(\d+)\s*(?:years?\s*old|yo)/i);
+    if (ageMatch) {
+      age = parseInt(ageMatch[1]);
+    }
+    
+    // Extract risk tolerance
+    let riskTolerance: 'low' | 'medium' | 'high' | undefined;
+    if (lowerQuery.includes('low risk') || lowerQuery.includes('conservative') || lowerQuery.includes('safe')) {
+      riskTolerance = 'low';
+    } else if (lowerQuery.includes('high risk') || lowerQuery.includes('aggressive')) {
+      riskTolerance = 'high';
+    } else if (lowerQuery.includes('medium risk') || lowerQuery.includes('moderate') || lowerQuery.includes('balanced')) {
+      riskTolerance = 'medium';
+    }
+    
+    // Extract horizons
+    const horizons: (3 | 5 | 7 | 11)[] = [];
+    if (lowerQuery.includes('3 year') || lowerQuery.includes('three year')) horizons.push(3);
+    if (lowerQuery.includes('5 year') || lowerQuery.includes('five year')) horizons.push(5);
+    if (lowerQuery.includes('7 year') || lowerQuery.includes('seven year')) horizons.push(7);
+    if (lowerQuery.includes('11 year') || lowerQuery.includes('eleven year') || lowerQuery.includes('10 year') || lowerQuery.includes('long term')) horizons.push(11);
+    
+    // Extract goals
+    const goals: ('wealth_building' | 'house' | 'education' | 'retirement' | 'emergency_fund')[] = [];
+    if (lowerQuery.includes('retirement')) goals.push('retirement');
+    if (lowerQuery.includes('house') || lowerQuery.includes('home')) goals.push('house');
+    if (lowerQuery.includes('education') || lowerQuery.includes('child')) goals.push('education');
+    if (lowerQuery.includes('wealth') || lowerQuery.includes('grow')) goals.push('wealth_building');
+    
+    // Extract emergency fund status
+    let emergencyFundStatus: 'none' | 'partial' | 'adequate' | undefined;
+    if (lowerQuery.includes('no emergency') || lowerQuery.includes('no savings')) {
+      emergencyFundStatus = 'none';
+    } else if (lowerQuery.includes('some emergency') || lowerQuery.includes('partial')) {
+      emergencyFundStatus = 'partial';
+    } else if (lowerQuery.includes('have emergency') || lowerQuery.includes('adequate')) {
+      emergencyFundStatus = 'adequate';
+    }
+    
+    return {
+      monthlyInvestableAmount: amount,
+      age,
+      riskTolerance,
+      investmentHorizons: horizons.length > 0 ? horizons : undefined,
+      emergencyFundStatus,
+      goals: goals.length > 0 ? goals : undefined,
+    };
+  }
+
+  private formatInvestmentResponse(recommendation: {
+    profileSummary: { age: number; monthlyInvestableAmount: number; riskTolerance: string; investmentHorizons: number[]; assumptions: string[] };
+    emergencyFundCheck: { status: string; recommendedAmount: number; recommendation: string; warning?: string };
+    allocation: { totalMonthlyInvestment: number; allocations: { assetClass: string; percentage: number; amountINR: number; rationale: string; subCategories?: { name: string; percentage: number; amountINR: number }[] }[]; allocationRationale: string };
+    projections: { horizonProjections: { horizonYears: number; projections: { conservative: { futureValue: number }; base: { futureValue: number }; aggressive: { futureValue: number } } }[]; disclaimer: string };
+    mutualFundBuckets: { equityBuckets: { name: string; amountINR: number }[]; debtBuckets: { name: string; amountINR: number }[]; selectionChecklist: string[] };
+    actionPlan: { immediateActions: { action: string; priority: string }[]; sipSetupOrder: string[]; marketCrashGuidance: string[] };
+    risksAndDisclaimers: { mainDisclaimer: string; regulatoryNote: string };
+  }): string {
+    let response = `## 💹 Investment Recommendation\n\n`;
+    
+    // Profile Summary
+    response += `### 📋 Profile Summary\n`;
+    response += `- **Age:** ${recommendation.profileSummary.age} years\n`;
+    response += `- **Monthly Investment:** ₹${recommendation.profileSummary.monthlyInvestableAmount.toLocaleString('en-IN')}\n`;
+    response += `- **Risk Tolerance:** ${recommendation.profileSummary.riskTolerance.charAt(0).toUpperCase() + recommendation.profileSummary.riskTolerance.slice(1)}\n`;
+    response += `- **Investment Horizons:** ${recommendation.profileSummary.investmentHorizons.join(', ')} years\n\n`;
+    
+    if (recommendation.profileSummary.assumptions.length > 0) {
+      response += `**Assumptions Made:** ${recommendation.profileSummary.assumptions.slice(0, 3).join('; ')}\n\n`;
+    }
+    
+    // Emergency Fund Check
+    if (recommendation.emergencyFundCheck.warning) {
+      response += `### ⚠️ Emergency Fund Alert\n`;
+      response += `${recommendation.emergencyFundCheck.warning}\n`;
+      response += `**Recommended:** ₹${recommendation.emergencyFundCheck.recommendedAmount.toLocaleString('en-IN')}\n\n`;
+    }
+    
+    // Allocation
+    response += `### 📊 Recommended Allocation\n`;
+    response += `**Total Monthly Investment:** ₹${recommendation.allocation.totalMonthlyInvestment.toLocaleString('en-IN')}\n\n`;
+    
+    for (const alloc of recommendation.allocation.allocations) {
+      const icon = alloc.assetClass === 'equity' ? '📈' : 
+                   alloc.assetClass === 'debt' ? '🏦' :
+                   alloc.assetClass === 'gold' ? '🪙' : '💵';
+      response += `${icon} **${alloc.assetClass.charAt(0).toUpperCase() + alloc.assetClass.slice(1)}:** ${alloc.percentage}% (₹${alloc.amountINR.toLocaleString('en-IN')})\n`;
+      
+      if (alloc.subCategories && alloc.subCategories.length > 0) {
+        for (const sub of alloc.subCategories.slice(0, 3)) {
+          response += `   • ${sub.name}: ₹${sub.amountINR.toLocaleString('en-IN')}\n`;
+        }
+      }
+    }
+    response += `\n`;
+    
+    // Projections
+    response += `### 📅 Return Projections\n`;
+    response += `| Horizon | Conservative | Base | Aggressive |\n`;
+    response += `|---------|--------------|------|------------|\n`;
+    
+    for (const proj of recommendation.projections.horizonProjections) {
+      response += `| ${proj.horizonYears} years | ₹${(proj.projections.conservative.futureValue / 100000).toFixed(1)}L | ₹${(proj.projections.base.futureValue / 100000).toFixed(1)}L | ₹${(proj.projections.aggressive.futureValue / 100000).toFixed(1)}L |\n`;
+    }
+    response += `\n`;
+    
+    // Mutual Fund Buckets
+    if (recommendation.mutualFundBuckets.equityBuckets.length > 0) {
+      response += `### 🏦 Mutual Fund Buckets\n`;
+      response += `**Equity:**\n`;
+      for (const bucket of recommendation.mutualFundBuckets.equityBuckets.slice(0, 3)) {
+        response += `- ${bucket.name}: ₹${bucket.amountINR.toLocaleString('en-IN')}\n`;
+      }
+      if (recommendation.mutualFundBuckets.debtBuckets.length > 0) {
+        response += `\n**Debt:**\n`;
+        for (const bucket of recommendation.mutualFundBuckets.debtBuckets.slice(0, 2)) {
+          response += `- ${bucket.name}: ₹${bucket.amountINR.toLocaleString('en-IN')}\n`;
+        }
+      }
+      response += `\n`;
+    }
+    
+    // Action Plan
+    response += `### ✅ Action Plan\n`;
+    for (const action of recommendation.actionPlan.immediateActions.slice(0, 4)) {
+      const prioIcon = action.priority === 'high' ? '🔴' : action.priority === 'medium' ? '🟡' : '🟢';
+      response += `${prioIcon} ${action.action}\n`;
+    }
+    response += `\n`;
+    
+    // Disclaimer
+    response += `---\n`;
+    response += `### ⚠️ Important Disclaimer\n`;
+    response += `${recommendation.risksAndDisclaimers.mainDisclaimer}\n\n`;
+    response += `_${recommendation.risksAndDisclaimers.regulatoryNote}_\n`;
+    
+    return response;
+  }
+
+  /**
+   * Handle subscription detection queries
+   */
+  private async handleSubscriptionQuery(
+    userId: string,
+    _query: string
+  ): Promise<OrchestratorResponse> {
+    try {
+      // Get subscription analysis
+      const result = await subscriptionAgent.detectRecurringPayments(userId, {
+        months: 6,
+        includeNotifications: true,
+      });
+      
+      // Format the response
+      const text = this.formatSubscriptionResponse(result);
+      
+      return {
+        text,
+        data: { type: 'subscription_analysis', ...result },
+        suggestions: [
+          'Show potential savings from subscriptions',
+          'When are my upcoming renewals?',
+          'Which subscriptions should I review?',
+        ],
+      };
+    } catch (error) {
+      const errorResponse = smartErrorHandler.handleError(error, { queryType: 'subscription' });
+      return {
+        text: `${errorResponse.userMessage}\n\n${errorResponse.suggestion}`,
+        data: null,
+        suggestions: errorResponse.alternativeQueries,
+      };
+    }
+  }
+
+  /**
+   * Format subscription analysis response
+   */
+  private formatSubscriptionResponse(result: {
+    detectedRecurringPayments: Array<{
+      name: string;
+      type: string;
+      cadence: string;
+      confidence: number;
+      monthlyEquivalent: number;
+      recommendedAction: string;
+      messageToUser: string;
+      questionsToAsk: string[];
+      renewalRisk: string;
+      usageRisk: string;
+      nextExpectedDate: { expected: Date };
+    }>;
+    userSummary: {
+      totalMonthlyRecurringEstimate: number;
+      top5Recurring: Array<{ name: string; amount: number; cadence: string }>;
+      potentialSavingsEstimate: number;
+      totalDetected: number;
+      anomalies: Array<{ type: string; description: string }>;
+      recommendationBreakdown: { keep: number; cancel: number; downgrade: number; pause: number; review: number };
+    };
+    notifications: Array<{ type: string; title: string; message: string }>;
+    disclaimer: string;
+  }): string {
+    let response = `## 📱 Subscription Analysis\n\n`;
+    
+    const summary = result.userSummary;
+    
+    // Summary Section
+    response += `### 📊 Overview\n`;
+    response += `- **Total Recurring:** ₹${summary.totalMonthlyRecurringEstimate.toLocaleString('en-IN')}/month\n`;
+    response += `- **Subscriptions Found:** ${summary.totalDetected}\n`;
+    if (summary.potentialSavingsEstimate > 0) {
+      response += `- **Potential Savings:** ₹${summary.potentialSavingsEstimate.toLocaleString('en-IN')}/month 💡\n`;
+    }
+    response += `\n`;
+    
+    // Recommendation Breakdown
+    const rec = summary.recommendationBreakdown;
+    response += `**Quick Summary:**\n`;
+    if (rec.keep > 0) response += `✅ ${rec.keep} to keep\n`;
+    if (rec.cancel > 0) response += `❌ ${rec.cancel} to cancel\n`;
+    if (rec.downgrade > 0) response += `⬇️ ${rec.downgrade} to downgrade\n`;
+    if (rec.review > 0) response += `🔍 ${rec.review} to review\n`;
+    response += `\n`;
+    
+    // Top 5 Subscriptions
+    if (summary.top5Recurring.length > 0) {
+      response += `### 💰 Top Recurring Payments\n`;
+      for (let i = 0; i < Math.min(5, summary.top5Recurring.length); i++) {
+        const sub = summary.top5Recurring[i];
+        response += `${i + 1}. **${sub.name}** - ₹${sub.amount.toLocaleString('en-IN')}/${sub.cadence}\n`;
+      }
+      response += `\n`;
+    }
+    
+    // Detected Subscriptions with Actions
+    const payments = result.detectedRecurringPayments;
+    if (payments.length > 0) {
+      response += `### 📋 Detected Subscriptions\n\n`;
+      
+      // Group by recommendation
+      const toCancel = payments.filter(p => p.recommendedAction === 'cancel');
+      const toReview = payments.filter(p => p.recommendedAction === 'review');
+      const toKeep = payments.filter(p => p.recommendedAction === 'keep');
+      
+      if (toCancel.length > 0) {
+        response += `**🚫 Consider Canceling:**\n`;
+        for (const p of toCancel.slice(0, 3)) {
+          response += `- ${p.name} (₹${Math.round(p.monthlyEquivalent).toLocaleString('en-IN')}/mo) - ${p.messageToUser}\n`;
+        }
+        response += `\n`;
+      }
+      
+      if (toReview.length > 0) {
+        response += `**🔍 Needs Review:**\n`;
+        for (const p of toReview.slice(0, 3)) {
+          response += `- ${p.name} (₹${Math.round(p.monthlyEquivalent).toLocaleString('en-IN')}/mo) - ${p.messageToUser}\n`;
+        }
+        response += `\n`;
+      }
+      
+      if (toKeep.length > 0) {
+        response += `**✅ Worth Keeping:**\n`;
+        for (const p of toKeep.slice(0, 3)) {
+          response += `- ${p.name} (₹${Math.round(p.monthlyEquivalent).toLocaleString('en-IN')}/mo)\n`;
+        }
+        response += `\n`;
+      }
+    }
+    
+    // Upcoming Notifications
+    if (result.notifications.length > 0) {
+      response += `### 🔔 Upcoming Alerts\n`;
+      for (const notif of result.notifications.slice(0, 3)) {
+        response += `- ${notif.title}: ${notif.message}\n`;
+      }
+      response += `\n`;
+    }
+    
+    // Anomalies
+    if (summary.anomalies.length > 0) {
+      response += `### ⚠️ Anomalies Detected\n`;
+      for (const anomaly of summary.anomalies.slice(0, 3)) {
+        response += `- ${anomaly.description}\n`;
+      }
+      response += `\n`;
+    }
+    
+    // Disclaimer
+    response += `---\n`;
+    response += `_${result.disclaimer}_\n`;
+    
+    return response;
   }
 }
 

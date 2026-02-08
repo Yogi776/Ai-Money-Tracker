@@ -3,6 +3,34 @@ import { ZodError } from 'zod';
 import { Prisma } from '@prisma/client';
 import { AppError, sendError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
+import { env } from '../config/env.js';
+
+const isProduction = env.NODE_ENV === 'production';
+
+/**
+ * Sanitize error details for production logging to prevent DB schema leakage.
+ * In production, strip table names, column names, constraint names from Prisma errors.
+ */
+function sanitizeErrorForLog(error: Error): Record<string, unknown> {
+  if (isProduction) {
+    // In production, only log error name and a generic message
+    // Never log stack traces or Prisma meta info that could expose DB schema
+    return {
+      name: error.name,
+      message: error instanceof Prisma.PrismaClientKnownRequestError
+        ? `Prisma error code: ${error.code}`
+        : error.message,
+      // Omit: stack, meta, model, target - these can leak schema info
+    };
+  }
+  
+  // In development, log full details for debugging
+  return {
+    name: error.name,
+    message: error.message,
+    stack: error.stack,
+  };
+}
 
 // Error handler middleware
 export const errorHandler: ErrorRequestHandler = (
@@ -13,14 +41,10 @@ export const errorHandler: ErrorRequestHandler = (
 ): void => {
   const traceId = req.requestId;
 
-  // Log the error
+  // SECURITY FIX: Sanitize error details in production to prevent DB schema leakage
   logger.error(
     {
-      error: {
-        name: error.name,
-        message: error.message,
-        stack: error.stack,
-      },
+      error: sanitizeErrorForLog(error),
       traceId,
       path: req.path,
       method: req.method,
@@ -94,7 +118,12 @@ function handlePrismaError(
       break;
     }
     default: {
-      logger.error({ prismaCode: error.code, meta: error.meta }, 'Unhandled Prisma error');
+      // SECURITY FIX: Don't log Prisma meta in production (contains table/column names)
+      if (isProduction) {
+        logger.error({ prismaCode: error.code }, 'Unhandled Prisma error');
+      } else {
+        logger.error({ prismaCode: error.code, meta: error.meta }, 'Unhandled Prisma error');
+      }
       appError = AppError.internal('Database operation failed');
     }
   }

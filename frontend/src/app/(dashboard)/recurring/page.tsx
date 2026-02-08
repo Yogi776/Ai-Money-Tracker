@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, RecurringRule, CreateRecurringData } from '@/lib/api';
+import { queryKeys } from '@/lib/query-keys';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -40,8 +41,8 @@ export default function RecurringPage() {
   const [searchQuery, setSearchQuery] = useState('');
 
   // Queries
-  const { data: rulesData, isLoading } = useQuery({
-    queryKey: ['recurring'],
+  const { data: rulesData, isLoading, isError: rulesError } = useQuery({
+    queryKey: queryKeys.recurring.all,
     queryFn: () => api.getRecurringRules(),
   });
 
@@ -111,7 +112,7 @@ export default function RecurringPage() {
   const createMutation = useMutation({
     mutationFn: (data: CreateRecurringData) => api.createRecurringRule(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['recurring'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.recurring.all });
       setShowForm(false);
     },
   });
@@ -120,7 +121,7 @@ export default function RecurringPage() {
     mutationFn: ({ id, data }: { id: string; data: Partial<CreateRecurringData> }) =>
       api.updateRecurringRule(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['recurring'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.recurring.all });
       setEditingRule(null);
       setShowForm(false);
     },
@@ -129,26 +130,26 @@ export default function RecurringPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.deleteRecurringRule(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['recurring'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.recurring.all });
       setDeleteRule(null);
     },
   });
 
   const pauseMutation = useMutation({
     mutationFn: (id: string) => api.pauseRecurringRule(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['recurring'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.recurring.all }),
   });
 
   const resumeMutation = useMutation({
     mutationFn: (id: string) => api.resumeRecurringRule(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['recurring'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.recurring.all }),
   });
 
   const runDueMutation = useMutation({
     mutationFn: () => api.runDueRecurring(),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['recurring'] });
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.recurring.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
     },
   });
 
@@ -196,6 +197,16 @@ export default function RecurringPage() {
           </Button>
         </div>
       </div>
+
+      {/* Error banner */}
+      {rulesError && (
+        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4 flex items-center gap-3">
+          <AlertCircle className="h-5 w-5 text-red-500 shrink-0" />
+          <p className="text-sm text-red-700 dark:text-red-400">
+            Failed to load recurring rules. Please refresh the page or try again later.
+          </p>
+        </div>
+      )}
 
       {/* Auto-Run Status Banner */}
       {schedulerStatus && (
@@ -495,6 +506,7 @@ export default function RecurringPage() {
                             variant="ghost"
                             onClick={() => handleEdit(rule)}
                             title="Edit"
+                            aria-label={`Edit ${rule.name} rule`}
                           >
                             <Edit2 className="h-4 w-4" />
                           </Button>
@@ -505,6 +517,7 @@ export default function RecurringPage() {
                               onClick={() => pauseMutation.mutate(rule.id)}
                               disabled={pauseMutation.isPending}
                               title="Pause"
+                              aria-label={`Pause ${rule.name} rule`}
                             >
                               <Pause className="h-4 w-4" />
                             </Button>
@@ -515,6 +528,7 @@ export default function RecurringPage() {
                               onClick={() => resumeMutation.mutate(rule.id)}
                               disabled={resumeMutation.isPending}
                               title="Resume"
+                              aria-label={`Resume ${rule.name} rule`}
                             >
                               <Play className="h-4 w-4" />
                             </Button>

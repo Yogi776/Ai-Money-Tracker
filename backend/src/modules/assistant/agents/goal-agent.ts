@@ -291,6 +291,7 @@ export class GoalAgent {
 
   /**
    * Get user's savings rate from historical data
+   * OPTIMIZED: Parallelized income and expense aggregation queries
    */
   private async getUserSavingsRate(userId: string): Promise<{
     averageMonthlyIncome: number;
@@ -301,27 +302,29 @@ export class GoalAgent {
     const now = new Date();
     const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 3, 1);
 
-    // Get income transactions
-    const incomeData = await prisma.transaction.aggregate({
-      where: {
-        userId,
-        type: 'income',
-        occurredAt: { gte: threeMonthsAgo },
-      },
-      _sum: { amount: true },
-      _count: true,
-    });
-
-    // Get expense transactions
-    const expenseData = await prisma.transaction.aggregate({
-      where: {
-        userId,
-        type: 'expense',
-        occurredAt: { gte: threeMonthsAgo },
-      },
-      _sum: { amount: true },
-      _count: true,
-    });
+    // OPTIMIZATION: Run both aggregations in parallel
+    const [incomeData, expenseData] = await Promise.all([
+      // Get income transactions
+      prisma.transaction.aggregate({
+        where: {
+          userId,
+          type: 'income',
+          occurredAt: { gte: threeMonthsAgo },
+        },
+        _sum: { amount: true },
+        _count: true,
+      }),
+      // Get expense transactions
+      prisma.transaction.aggregate({
+        where: {
+          userId,
+          type: 'expense',
+          occurredAt: { gte: threeMonthsAgo },
+        },
+        _sum: { amount: true },
+        _count: true,
+      }),
+    ]);
 
     const monthsAnalyzed = 3;
     const totalIncome = incomeData._sum.amount?.toNumber() || 0;

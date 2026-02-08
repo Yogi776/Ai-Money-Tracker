@@ -19,7 +19,8 @@ export function StreakWidget({ compact = false }: StreakWidgetProps) {
   const { data: streakStatus, isLoading } = useQuery({
     queryKey: ['streak-status'],
     queryFn: () => api.getStreakStatus(),
-    refetchInterval: 60000, // Refresh every minute
+    // Note: Polling is handled by layout.tsx to avoid duplicate requests
+    staleTime: 30000, // 30 seconds - use cached data from layout's polling
   });
 
   const freezeMutation = useMutation({

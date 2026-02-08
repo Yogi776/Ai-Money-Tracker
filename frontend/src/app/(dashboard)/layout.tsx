@@ -50,14 +50,15 @@ export default function DashboardLayout({
   const [streakModalOpen, setStreakModalOpen] = useState(false);
 
   // Fetch streak status - wait for user to be fully loaded
+  // Streaks change at most once per day, so no need for frequent polling
   const { data: streakData } = useQuery({
     queryKey: ['streak-status', user?.id],
     queryFn: () => api.getStreakStatus(),
     enabled: !!user && !loading,
-    refetchInterval: 60000, // Refresh every minute to update expiry timer
     retry: 2,
     retryDelay: 1000,
-    staleTime: 30000, // Cache for 30 seconds
+    staleTime: 5 * 60 * 1000, // Cache for 5 minutes (streaks rarely change)
+    gcTime: 10 * 60 * 1000,
   });
 
   useEffect(() => {

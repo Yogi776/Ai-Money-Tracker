@@ -37,6 +37,10 @@ pnpm-debug.log*
 .env*.local
 .env
 
+# deployment secrets - NEVER commit credentials
+deployment.yaml
+*.deployment.yaml
+
 # vercel
 .vercel
 

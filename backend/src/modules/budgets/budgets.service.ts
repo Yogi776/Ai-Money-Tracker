@@ -190,27 +190,21 @@ export const budgetsService = {
   },
 
   // Create a new budget
+  // OPTIMIZED: Parallelize category check + duplicate check (saves ~100ms)
   async createBudget(userId: string, input: CreateBudgetInput) {
-    // Verify category belongs to user
-    const category = await prisma.category.findFirst({
-      where: {
-        id: input.categoryId,
-        userId,
-      },
-    });
+    // Run category verification and duplicate check in parallel
+    const [category, existing] = await Promise.all([
+      prisma.category.findFirst({
+        where: { id: input.categoryId, userId },
+      }),
+      prisma.categoryBudget.findFirst({
+        where: { userId, categoryId: input.categoryId, period: input.period },
+      }),
+    ]);
 
     if (!category) {
       throw AppError.notFound('Category');
     }
-
-    // Check if budget already exists for this category/period
-    const existing = await prisma.categoryBudget.findFirst({
-      where: {
-        userId,
-        categoryId: input.categoryId,
-        period: input.period,
-      },
-    });
 
     if (existing) {
       throw AppError.conflict('A budget for this category and period already exists');

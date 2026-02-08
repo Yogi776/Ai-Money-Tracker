@@ -296,6 +296,10 @@ export class ScenarioAgent {
   // PRIVATE HELPER METHODS
   // =============================================================================
 
+  /**
+   * Get user spending data for scenario analysis
+   * OPTIMIZED: Parallelized income and expense queries
+   */
   private async getUserSpendingData(userId: string): Promise<{
     totalMonthly: number;
     estimatedIncome: number;
@@ -303,19 +307,32 @@ export class ScenarioAgent {
   }> {
     const now = new Date();
     const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 3, 1);
+    const monthsAnalyzed = 3;
 
-    // Get expenses by category
-    const expenses = await prisma.transaction.groupBy({
-      by: ['categoryId'],
-      where: {
-        userId,
-        type: 'expense',
-        occurredAt: { gte: threeMonthsAgo },
-      },
-      _sum: { amount: true },
-    });
+    // OPTIMIZATION: Run expense and income queries in parallel
+    const [expenses, income] = await Promise.all([
+      // Get expenses by category
+      prisma.transaction.groupBy({
+        by: ['categoryId'],
+        where: {
+          userId,
+          type: 'expense',
+          occurredAt: { gte: threeMonthsAgo },
+        },
+        _sum: { amount: true },
+      }),
+      // Get income
+      prisma.transaction.aggregate({
+        where: {
+          userId,
+          type: 'income',
+          occurredAt: { gte: threeMonthsAgo },
+        },
+        _sum: { amount: true },
+      }),
+    ]);
 
-    // Get category names
+    // Get category names (depends on expenses results)
     const categoryIds = expenses.map(e => e.categoryId);
     const categories = await prisma.category.findMany({
       where: { id: { in: categoryIds } },
@@ -324,7 +341,6 @@ export class ScenarioAgent {
     const categoryMap = new Map(categories.map(c => [c.id, c.name]));
 
     // Calculate monthly averages
-    const monthsAnalyzed = 3;
     let totalMonthly = 0;
     const byCategory: CategorySpending[] = [];
 
@@ -345,16 +361,6 @@ export class ScenarioAgent {
 
     // Sort by amount
     byCategory.sort((a, b) => b.amount - a.amount);
-
-    // Get income
-    const income = await prisma.transaction.aggregate({
-      where: {
-        userId,
-        type: 'income',
-        occurredAt: { gte: threeMonthsAgo },
-      },
-      _sum: { amount: true },
-    });
 
     let estimatedIncome = (income._sum.amount?.toNumber() || 0) / monthsAnalyzed;
     

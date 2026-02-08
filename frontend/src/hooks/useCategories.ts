@@ -3,10 +3,13 @@ import { api, Category } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
 
 // Hook to fetch all categories
+// Categories rarely change, so we cache them for longer to reduce network requests
 export function useCategories(type?: 'expense' | 'income') {
   return useQuery({
     queryKey: queryKeys.categories.list(type),
     queryFn: () => api.getCategories(type),
+    staleTime: 5 * 60 * 1000, // 5 minutes - categories rarely change
+    gcTime: 10 * 60 * 1000, // 10 minutes cache
   });
 }
 

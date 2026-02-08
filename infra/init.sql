@@ -203,6 +203,68 @@ BEGIN
             );
     END IF;
 
+    -- Category Budgets RLS (SECURITY FIX: previously missing)
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'category_budgets') THEN
+        ALTER TABLE category_budgets ENABLE ROW LEVEL SECURITY;
+        
+        DROP POLICY IF EXISTS category_budgets_isolation ON category_budgets;
+        CREATE POLICY category_budgets_isolation ON category_budgets
+            USING (user_id = get_current_user_id() OR get_current_user_id() IS NULL);
+        
+        DROP POLICY IF EXISTS category_budgets_insert ON category_budgets;
+        CREATE POLICY category_budgets_insert ON category_budgets
+            FOR INSERT WITH CHECK (user_id = get_current_user_id() OR get_current_user_id() IS NULL);
+    END IF;
+
+    -- User Streaks RLS (SECURITY FIX: previously missing)
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'user_streaks') THEN
+        ALTER TABLE user_streaks ENABLE ROW LEVEL SECURITY;
+        
+        DROP POLICY IF EXISTS user_streaks_isolation ON user_streaks;
+        CREATE POLICY user_streaks_isolation ON user_streaks
+            USING (user_id = get_current_user_id() OR get_current_user_id() IS NULL);
+        
+        DROP POLICY IF EXISTS user_streaks_insert ON user_streaks;
+        CREATE POLICY user_streaks_insert ON user_streaks
+            FOR INSERT WITH CHECK (user_id = get_current_user_id() OR get_current_user_id() IS NULL);
+    END IF;
+
+    -- User Badges RLS (SECURITY FIX: previously missing)
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'user_badges') THEN
+        ALTER TABLE user_badges ENABLE ROW LEVEL SECURITY;
+        
+        DROP POLICY IF EXISTS user_badges_isolation ON user_badges;
+        CREATE POLICY user_badges_isolation ON user_badges
+            USING (user_id = get_current_user_id() OR get_current_user_id() IS NULL);
+        
+        DROP POLICY IF EXISTS user_badges_insert ON user_badges;
+        CREATE POLICY user_badges_insert ON user_badges
+            FOR INSERT WITH CHECK (user_id = get_current_user_id() OR get_current_user_id() IS NULL);
+    END IF;
+
+    -- Assistant Messages RLS via conversation subquery (SECURITY FIX: previously missing)
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'assistant_messages') THEN
+        ALTER TABLE assistant_messages ENABLE ROW LEVEL SECURITY;
+        
+        DROP POLICY IF EXISTS assistant_messages_isolation ON assistant_messages;
+        CREATE POLICY assistant_messages_isolation ON assistant_messages
+            USING (
+                conversation_id IN (
+                    SELECT id FROM assistant_conversations
+                    WHERE user_id = get_current_user_id() OR get_current_user_id() IS NULL
+                )
+            );
+        
+        DROP POLICY IF EXISTS assistant_messages_insert ON assistant_messages;
+        CREATE POLICY assistant_messages_insert ON assistant_messages
+            FOR INSERT WITH CHECK (
+                conversation_id IN (
+                    SELECT id FROM assistant_conversations
+                    WHERE user_id = get_current_user_id() OR get_current_user_id() IS NULL
+                )
+            );
+    END IF;
+
     RAISE NOTICE 'RLS policies have been set up successfully';
 END;
 $$ LANGUAGE plpgsql;

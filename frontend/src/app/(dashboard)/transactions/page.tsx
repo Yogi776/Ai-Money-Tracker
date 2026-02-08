@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, Transaction, Category, TransactionMode } from '@/lib/api';
+import { queryKeys } from '@/lib/query-keys';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -100,12 +101,12 @@ export default function TransactionsPage() {
   }, [filters, page, limit]);
 
   const { data: transactionsData, isLoading } = useQuery({
-    queryKey: ['transactions', queryParams],
+    queryKey: queryKeys.transactions.list(queryParams),
     queryFn: () => api.getTransactions(queryParams),
   });
 
   const { data: categoriesData } = useQuery({
-    queryKey: ['categories'],
+    queryKey: queryKeys.categories.all,
     queryFn: () => api.getCategories(),
   });
 
@@ -147,7 +148,7 @@ export default function TransactionsPage() {
   const createCategoryMutation = useMutation({
     mutationFn: (data: { name: string; type: 'expense' | 'income' }) => api.createCategory(data),
     onSuccess: (response) => {
-      queryClient.invalidateQueries({ queryKey: ['categories'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.categories.all });
       if (response.category?.id) {
         setFormData({ ...formData, categoryId: response.category.id });
         clearError('categoryId');
@@ -157,14 +158,13 @@ export default function TransactionsPage() {
     },
   });
 
-  // Invalidate all related queries after transaction changes
+  // Invalidate only essential queries after transaction changes
+  // Other queries (categories-breakdown, trends, top-merchants, forecast) will refresh
+  // when user navigates to those pages, reducing unnecessary network requests
   const invalidateAllQueries = () => {
-    queryClient.invalidateQueries({ queryKey: ['transactions'] });
-    queryClient.invalidateQueries({ queryKey: ['summary'] });
-    queryClient.invalidateQueries({ queryKey: ['categories-breakdown'] });
-    queryClient.invalidateQueries({ queryKey: ['trends'] });
-    queryClient.invalidateQueries({ queryKey: ['top-merchants'] });
-    queryClient.invalidateQueries({ queryKey: ['forecast'] });
+    queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
+    queryClient.invalidateQueries({ queryKey: queryKeys.analytics.all });
+    queryClient.invalidateQueries({ queryKey: queryKeys.forecast.all });
   };
 
   const createMutation = useMutation({
@@ -786,6 +786,7 @@ export default function TransactionsPage() {
                           variant="ghost"
                           size="icon"
                           onClick={() => handleEdit(tx)}
+                          aria-label="Edit transaction"
                         >
                           <Edit2 className="h-4 w-4" />
                         </Button>
@@ -799,6 +800,7 @@ export default function TransactionsPage() {
                           }}
                           disabled={deleteMutation.isPending}
                           className={deleteMutation.isPending ? 'opacity-50 cursor-not-allowed' : ''}
+                          aria-label="Delete transaction"
                         >
                           {deleteMutation.isPending ? (
                             <div className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full" />

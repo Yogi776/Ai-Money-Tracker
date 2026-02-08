@@ -22,15 +22,16 @@ const CACHE_TTL = {
 
 export class AnalyticsService {
   // Get summary for a period (with caching)
+  // Optimized: Run all date range queries in parallel for faster response
   async getSummary(userId: string, query: SummaryQuery): Promise<SummaryResponse[]> {
     const { period, from, to } = query;
     const cacheKey = `analytics:summary:${userId}:${period || 'monthly'}:${from || ''}:${to || ''}`;
     
     return cacheService.getOrSet(cacheKey, async () => {
       const dateRange = this.getDateRange(from, to, period);
-      const results: SummaryResponse[] = [];
       
-      for (const range of dateRange) {
+      // Run all date range queries in parallel for better performance
+      const aggregationPromises = dateRange.map(range => {
         const where: Prisma.TransactionWhereInput = {
           userId,
           occurredAt: {
@@ -39,29 +40,32 @@ export class AnalyticsService {
           },
         };
 
-        const aggregations = await prisma.transaction.groupBy({
+        return prisma.transaction.groupBy({
           by: ['type'],
           where,
           _sum: { amount: true },
           _count: true,
-        });
+        }).then(aggregations => ({ range, aggregations }));
+      });
 
+      const aggregationResults = await Promise.all(aggregationPromises);
+
+      // Process results in order
+      return aggregationResults.map(({ range, aggregations }) => {
         const income = aggregations.find(a => a.type === 'income');
         const expense = aggregations.find(a => a.type === 'expense');
 
         const totalIncome = income?._sum.amount?.toNumber() || 0;
         const totalExpense = expense?._sum.amount?.toNumber() || 0;
 
-        results.push({
+        return {
           period: range.label,
           totalIncome,
           totalExpense,
           netSavings: totalIncome - totalExpense,
           transactionCount: (income?._count || 0) + (expense?._count || 0),
-        });
-      }
-
-      return results;
+        };
+      });
     }, CACHE_TTL.SUMMARY);
   }
 
@@ -84,11 +88,13 @@ export class AnalyticsService {
       }
 
       // Get totals by category
+      // OPTIMIZED: Sort by amount in database instead of in-memory
       const aggregations = await prisma.transaction.groupBy({
         by: ['categoryId', 'type'],
         where,
         _sum: { amount: true },
         _count: true,
+        orderBy: { _sum: { amount: 'desc' } }, // Database sorting instead of JS sort
       });
 
       // Get category names
@@ -107,7 +113,7 @@ export class AnalyticsService {
         totalByType.set(agg.type, current + (agg._sum.amount?.toNumber() || 0));
       }
 
-      // Build response
+      // Build response (already sorted by database query)
       const breakdown: CategoryBreakdown[] = aggregations.map(agg => {
         const category = categoryMap.get(agg.categoryId);
         const total = agg._sum.amount?.toNumber() || 0;
@@ -123,8 +129,8 @@ export class AnalyticsService {
         };
       });
 
-      // Sort by total descending
-      return breakdown.sort((a, b) => b.total - a.total);
+      // Already sorted by amount DESC in the database query
+      return breakdown;
     }, CACHE_TTL.CATEGORIES);
   }
 
@@ -159,24 +165,28 @@ export class AnalyticsService {
       }
 
       // Map interval to PostgreSQL DATE_TRUNC format
+      // SECURITY: Whitelist truncUnit to prevent SQL injection via interval values
       const truncUnit = interval === 'day' ? 'day' : interval === 'week' ? 'week' : 'month';
       const dateFormat = interval === 'day' ? 'YYYY-MM-DD' : interval === 'week' ? 'YYYY-MM-DD' : 'YYYY-MM';
 
       // OPTIMIZED: Use SQL GROUP BY instead of loading all transactions
-      const aggregatedData = await prisma.$queryRawUnsafe<Array<{
+      // SECURITY FIX: Use Prisma.sql tagged template for parameterized queries
+      // Note: truncUnit & dateFormat are whitelisted above (hardcoded, never from user input),
+      // so using Prisma.raw() for them is safe. User data (userId, dates) is parameterized.
+      const aggregatedData = await prisma.$queryRaw<Array<{
         period: string;
         type: string;
         total: number;
-      }>>(`
+      }>>(Prisma.sql`
         SELECT 
-          TO_CHAR(DATE_TRUNC('${truncUnit}', occurred_at), '${dateFormat}') as period,
+          TO_CHAR(DATE_TRUNC(${Prisma.raw(`'${truncUnit}'`)}, occurred_at), ${Prisma.raw(`'${dateFormat}'`)}) as period,
           type,
           COALESCE(SUM(amount), 0)::float as total
         FROM transactions
-        WHERE user_id = '${userId}'::uuid
-          AND occurred_at >= '${startDate.toISOString()}'::timestamptz
-          AND occurred_at <= '${endDate.toISOString()}'::timestamptz
-        GROUP BY DATE_TRUNC('${truncUnit}', occurred_at), type
+        WHERE user_id = ${userId}::uuid
+          AND occurred_at >= ${startDate.toISOString()}::timestamptz
+          AND occurred_at <= ${endDate.toISOString()}::timestamptz
+        GROUP BY DATE_TRUNC(${Prisma.raw(`'${truncUnit}'`)}, occurred_at), type
         ORDER BY period ASC
       `);
 

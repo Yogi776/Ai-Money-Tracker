@@ -13,28 +13,75 @@ class ApiClient {
     this.baseUrl = baseUrl;
   }
 
+  /**
+   * Read the CSRF token from cookies (set by the backend as a non-httpOnly cookie)
+   */
+  private getCsrfToken(): string | null {
+    if (typeof document === 'undefined') return null;
+    const match = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]*)/);
+    return match ? decodeURIComponent(match[1]) : null;
+  }
+
   private async request<T>(
     endpoint: string,
     options: RequestInit = {}
   ): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
     
-    const config: RequestInit = {
-      ...options,
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...options.headers,
-      },
-    };
+    // Add default timeout of 30 seconds to prevent hanging requests
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
+    
+    try {
+      // Include CSRF token for state-changing requests
+      const csrfHeaders: Record<string, string> = {};
+      const method = (options.method || 'GET').toUpperCase();
+      if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+        const csrfToken = this.getCsrfToken();
+        if (csrfToken) {
+          csrfHeaders['x-csrf-token'] = csrfToken;
+        }
+      }
 
-    const response = await fetch(url, config);
+      const config: RequestInit = {
+        ...options,
+        credentials: 'include',
+        // Use provided signal or default timeout signal
+        signal: options.signal || controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          ...csrfHeaders,
+          ...options.headers,
+        },
+      };
+
+      const response = await fetch(url, config);
 
     if (!response.ok) {
       const errorBody = await response.json().catch(() => ({
         code: 'UNKNOWN_ERROR',
         message: 'An unexpected error occurred',
       }));
+      
+      // SECURITY FIX: Auto-redirect to login on 401 (expired/invalid token)
+      // This prevents silent failures when the session expires mid-use
+      if (response.status === 401) {
+        // Only redirect if:
+        // 1. We're in a browser
+        // 2. Not already on login/signup pages (prevent redirect loop)
+        // 3. Not calling auth endpoints (login/signup naturally return 401 on bad credentials)
+        const isAuthEndpoint = endpoint.includes('/auth/');
+        if (
+          typeof window !== 'undefined' &&
+          !window.location.pathname.startsWith('/login') &&
+          !window.location.pathname.startsWith('/signup') &&
+          !isAuthEndpoint
+        ) {
+          setTimeout(() => {
+            window.location.href = '/login?session=expired';
+          }, 100);
+        }
+      }
       
       // Build error message based on status
       let errorMessage = errorBody.message || 'An unexpected error occurred';
@@ -66,6 +113,9 @@ class ApiClient {
     }
 
     return response.json();
+    } finally {
+      clearTimeout(timeoutId);
+    }
   }
 
   // Auth
@@ -93,6 +143,31 @@ class ApiClient {
     return this.request<{ user: User }>('/api/v1/auth/me');
   }
 
+  async changePassword(currentPassword: string, newPassword: string) {
+    return this.request<{ message: string }>('/api/v1/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  }
+
+  async forgotPassword(email: string) {
+    return this.request<{ message: string }>('/api/v1/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  }
+
+  async verifyResetToken(token: string) {
+    return this.request<{ valid: boolean; message: string }>(`/api/v1/auth/verify-reset-token/${token}`);
+  }
+
+  async resetPassword(token: string, newPassword: string) {
+    return this.request<{ message: string }>('/api/v1/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, newPassword }),
+    });
+  }
+
   // Categories
   async getCategories(type?: 'expense' | 'income') {
     const params = type ? `?type=${type}` : '';
@@ -102,6 +177,13 @@ class ApiClient {
   async createCategory(data: { name: string; type: 'expense' | 'income' }) {
     return this.request<{ category: Category }>('/api/v1/categories', {
       method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateCategory(id: string, data: { name?: string }) {
+    return this.request<{ category: Category }>(`/api/v1/categories/${id}`, {
+      method: 'PATCH',
       body: JSON.stringify(data),
     });
   }
@@ -252,6 +334,22 @@ class ApiClient {
     return this.request<{ forecast: Forecast | null }>('/api/v1/forecast/latest');
   }
 
+  async getForecastAnalysis() {
+    return this.request<{ analysis: unknown }>('/api/v1/forecast/analysis');
+  }
+
+  async getForecastInsights() {
+    return this.request<{ insights: unknown }>('/api/v1/forecast/insights');
+  }
+
+  async getForecastRecommendations() {
+    return this.request<{ recommendations: unknown }>('/api/v1/forecast/recommendations');
+  }
+
+  async getForecastHistory() {
+    return this.request<{ forecasts: Forecast[] }>('/api/v1/forecast/history');
+  }
+
   // Search
   async search(params: SearchParams) {
     const searchParams = new URLSearchParams();
@@ -308,6 +406,12 @@ class ApiClient {
 
   async getModels() {
     return this.request<ModelsResponse>('/api/v1/assistant/models');
+  }
+
+  async deleteConversation(id: string) {
+    return this.request<{ message: string }>(`/api/v1/assistant/conversations/${id}`, {
+      method: 'DELETE',
+    });
   }
 
   async deleteAllConversations() {
@@ -380,6 +484,10 @@ class ApiClient {
 
   async getAllBadges() {
     return this.request<{ badges: Badge[] }>('/api/v1/gamification/badges/all');
+  }
+
+  async getGamificationStats() {
+    return this.request<{ stats: unknown }>('/api/v1/gamification/stats');
   }
 }
 

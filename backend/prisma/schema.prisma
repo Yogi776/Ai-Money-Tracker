@@ -121,6 +121,12 @@ model Transaction {
   @@index([userId, merchant])       // User-scoped merchant search (optimized)
   @@index([userId, amount])          // For amount range queries
   @@index([recurringRuleId])
+  @@index([userId, paymentMethod])   // For payment method filters
+  @@index([userId, platform])        // For platform filters
+  @@index([userId, transactionMode]) // For transaction mode filters
+  // Note: GIN indexes for tags[] and searchTsv require raw SQL migration:
+  // CREATE INDEX CONCURRENTLY idx_transaction_tags ON transactions USING GIN (tags);
+  // CREATE INDEX CONCURRENTLY idx_transaction_search_tsv ON transactions USING GIN (search_tsv);
   @@map("transactions")
 }
 
@@ -160,6 +166,7 @@ model RecurringRule {
   @@index([nextRunAt])
   @@index([userId, isActive, nextRunAt])
   @@index([categoryId])
+  @@index([userId, isActive, endDate])  // For due rules query
   @@map("recurring_rules")
 }
 
@@ -383,6 +390,7 @@ model CategoryBudget {
 
   @@unique([userId, categoryId, period])
   @@index([userId, isActive])
+  @@index([userId, period, isActive])  // Composite index for budget queries
   @@map("category_budgets")
 }
 

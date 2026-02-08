@@ -22,6 +22,10 @@ export interface AgentRole {
   toolNames: string[];
   priority: number;
   exampleQueries: string[];
+  // New fields for Admin Agent routing
+  requiredFields?: string[];      // Fields required to invoke this agent
+  optionalFields?: string[];      // Optional fields that enhance the response
+  canAnswerIntents?: string[];    // Intents this agent can handle
 }
 
 export interface ValidationResult {
@@ -169,6 +173,9 @@ export const AGENT_ROLES: AgentRole[] = [
       'Compare this month to last month',
       'What is my spending trend?',
     ],
+    requiredFields: ['userId'],
+    optionalFields: ['from', 'to', 'category', 'limit', 'months'],
+    canAnswerIntents: ['total_spent', 'category_breakdown', 'spending_trend', 'top_expenses', 'compare_periods'],
   },
 
   // -------------------------------------------------------------------------
@@ -276,6 +283,9 @@ export const AGENT_ROLES: AgentRole[] = [
       'Where am I wasting money?',
       'Show me ways to reduce spending',
     ],
+    requiredFields: ['userId'],
+    optionalFields: ['category', 'months'],
+    canAnswerIntents: ['savings_opportunities', 'cost_reduction', 'subscription_review'],
   },
 
   // -------------------------------------------------------------------------
@@ -359,6 +369,9 @@ export const AGENT_ROLES: AgentRole[] = [
       'What steps should I take to save more?',
       'Create an action plan for reducing expenses',
     ],
+    requiredFields: ['userId'],
+    optionalFields: ['targetSavingsRate', 'months'],
+    canAnswerIntents: ['optimization_plan', 'budget_plan', 'weekly_goals', 'action_plan'],
   },
 
   // -------------------------------------------------------------------------
@@ -474,6 +487,9 @@ export const AGENT_ROLES: AgentRole[] = [
       'Predict my future expenses',
       'What should I expect to spend next quarter?',
     ],
+    requiredFields: ['userId'],
+    optionalFields: ['months', 'targetMonth', 'includeRecommendations'],
+    canAnswerIntents: ['spending_forecast', 'future_spending', 'predict_expenses'],
   },
 
   // -------------------------------------------------------------------------
@@ -568,6 +584,9 @@ export const AGENT_ROLES: AgentRole[] = [
       'Am I on track for my savings goal?',
       'When can I afford to buy a laptop?',
     ],
+    requiredFields: ['userId'],
+    optionalFields: ['targetAmount', 'monthlySavings', 'timeframe'],
+    canAnswerIntents: ['affordability', 'savings_goal', 'time_to_goal', 'goal_tracking'],
   },
 
   // -------------------------------------------------------------------------
@@ -663,6 +682,9 @@ export const AGENT_ROLES: AgentRole[] = [
       'If I save ₹5,000 more per month, when can I reach ₹100,000?',
       'Simulate cutting entertainment expenses',
     ],
+    requiredFields: ['userId'],
+    optionalFields: ['category', 'amount', 'percentage', 'scenarioType'],
+    canAnswerIntents: ['what_if', 'scenario_simulation', 'impact_analysis'],
   },
 
   // -------------------------------------------------------------------------
@@ -761,6 +783,9 @@ export const AGENT_ROLES: AgentRole[] = [
       'What should my emergency fund be?',
       'Should I focus on savings or paying debt?',
     ],
+    requiredFields: ['userId'],
+    optionalFields: ['topic', 'monthlyIncome'],
+    canAnswerIntents: ['financial_advice', 'health_score', 'emergency_fund', 'general_guidance'],
   },
 
   // -------------------------------------------------------------------------
@@ -857,10 +882,361 @@ export const AGENT_ROLES: AgentRole[] = [
       'What is a reasonable entertainment budget?',
       'Is my savings rate good?',
     ],
+    requiredFields: ['userId'],
+    optionalFields: ['category', 'monthlyIncome'],
+    canAnswerIntents: ['benchmark_comparison', 'spending_comparison', 'reasonable_budget'],
   },
 
   // -------------------------------------------------------------------------
-  // 9. FINANCE ASSISTANT AGENT
+  // 9. INVESTMENT AGENT
+  // -------------------------------------------------------------------------
+  {
+    id: 'investment',
+    name: 'Investment Suggestion Agent',
+    description: 'Investment Planning Specialist - Suggests investment allocations and projects returns for Indian retail investors',
+    
+    detailedDescription: `
+      The Investment Agent helps you plan where to invest your monthly savings.
+      
+      It suggests allocations across mutual funds (equity/debt/hybrid), gold, silver, 
+      fixed income, and cash buffers based on your risk profile, goals, and investment horizon.
+      
+      IMPORTANT: This is NOT financial advice. The agent provides educational information
+      and general guidance. Always consult a SEBI-registered Investment Advisor before
+      making investment decisions.
+      
+      The agent uses standard frameworks like the 50/30/20 rule, age-based equity allocation,
+      and horizon-based adjustments to create personalized suggestions.
+    `,
+    
+    analogy: 'Like a financial planner who creates a personalized investment roadmap based on your profile and goals.',
+    
+    whenToUse: [
+      'You want to know where to invest your monthly savings',
+      'You need investment allocation suggestions based on risk profile',
+      'You want return projections for different time horizons (3/5/7/11 years)',
+      'You want to understand asset allocation for your goals',
+      'You need guidance on starting SIPs and mutual fund selection',
+    ],
+    
+    whatItReturns: [
+      'Investment allocation percentages and INR amounts',
+      'Return projections for 3/5/7/11 years (conservative/base/aggressive)',
+      'Mutual fund bucket suggestions with selection criteria',
+      'Emergency fund and insurance recommendations',
+      'Action plan for starting investments',
+      'Risk disclosures and disclaimers',
+    ],
+    
+    responsibilities: [
+      'Collect user investment profile (age, income, risk tolerance, goals)',
+      'Calculate risk-adjusted asset allocation',
+      'Project returns using SIP formula for different horizons',
+      'Suggest mutual fund categories (not specific funds)',
+      'Provide emergency fund and insurance guidance',
+      'Generate action plans for investment setup',
+      'Add required disclaimers and risk disclosures',
+      'Explain market context qualitatively',
+    ],
+    boundaries: [
+      'Do NOT provide specific fund recommendations (suggest categories only)',
+      'Do NOT guarantee any returns or make promises',
+      'Do NOT act as a SEBI-registered advisor',
+      'Do NOT handle actual transactions or purchases',
+      'Do NOT provide tax advice (suggest consulting CA)',
+      'Do NOT track real-time market data',
+      'Do NOT compare to peer spending or external benchmarks',
+    ],
+    keywords: [
+      'invest', 'investment', 'mutual fund', 'sip', 'gold', 'returns', 'portfolio',
+      'allocate', 'allocation', 'where to invest', 'wealth', 'grow money',
+      'nifty', 'index fund', 'equity', 'debt fund', 'retirement', 'corpus',
+    ],
+    keywordWeights: {
+      // Investment queries
+      'where should i invest': 10,
+      'where to invest': 10,
+      'investment suggestion': 10,
+      'investment advice': 10,
+      'start sip': 9,
+      'sip investment': 9,
+      'mutual fund': 8,
+      'mutual funds': 8,
+      // Portfolio queries
+      'portfolio allocation': 10,
+      'asset allocation': 10,
+      'investment allocation': 10,
+      'how to allocate': 9,
+      'allocate my money': 9,
+      // Goal-based investing
+      'invest for retirement': 10,
+      'retirement corpus': 9,
+      'wealth building': 8,
+      'grow my money': 8,
+      'build wealth': 8,
+      // Returns queries
+      'expected returns': 9,
+      'return projection': 9,
+      'how much will i get': 8,
+      'investment returns': 8,
+      // Fund type queries
+      'equity fund': 8,
+      'debt fund': 8,
+      'index fund': 8,
+      'gold investment': 8,
+      'nifty 50': 7,
+      'large cap': 7,
+      'mid cap': 7,
+      'small cap': 7,
+      // Risk queries
+      'low risk investment': 9,
+      'high risk investment': 9,
+      'safe investment': 8,
+      'risk tolerance': 7,
+    },
+    toolNames: [
+      'collect_investment_profile',
+      'get_investment_allocation',
+      'calculate_investment_projections',
+      'get_market_context',
+      'get_full_investment_recommendation',
+    ],
+    priority: 2,
+    exampleQueries: [
+      'Where should I invest my Rs 25,000 monthly savings?',
+      'I want to start investing for retirement, suggest allocation',
+      'What returns can I expect from SIP in 7 years?',
+      'Suggest investment allocation for medium risk profile',
+      'How should I allocate between equity and debt?',
+    ],
+    requiredFields: ['monthlyInvestableAmount'],
+    optionalFields: ['age', 'riskTolerance', 'investmentHorizons', 'goals', 'emergencyFundStatus', 'employmentType'],
+    canAnswerIntents: ['investment_suggestion', 'portfolio_allocation', 'return_projection', 'asset_allocation'],
+  },
+
+  // -------------------------------------------------------------------------
+  // 10. SUBSCRIPTION DETECTOR AGENT
+  // -------------------------------------------------------------------------
+  {
+    id: 'subscription',
+    name: 'Subscription Detector Agent',
+    description: 'Recurring Payment Analyst - Detects subscriptions, EMIs, bills, and recurring charges from transaction history',
+    
+    detailedDescription: `
+      The Subscription Detector Agent is like a financial detective that finds all your 
+      recurring payments hiding in your transaction history.
+      
+      It analyzes your transactions to automatically identify:
+      - Subscriptions (Netflix, Spotify, YouTube Premium)
+      - EMIs and loan payments
+      - Utility bills (electricity, water, gas)
+      - Telecom bills (mobile, broadband)
+      - Memberships (gym, Amazon Prime)
+      - Insurance premiums
+      
+      For each detected payment, it calculates confidence scores, predicts next payment dates,
+      assesses renewal and usage risks, and provides personalized recommendations.
+      
+      IMPORTANT: This agent can help identify subscriptions but cannot cancel them for you.
+      You'll need to cancel directly with the service provider, app store, or bank.
+    `,
+    
+    analogy: 'Like a subscription auditor who finds all your recurring charges and helps you decide which ones to keep.',
+    
+    whenToUse: [
+      'You want to see all your subscriptions in one place',
+      'You want to find unused or forgotten subscriptions',
+      'You need renewal reminders before charges hit',
+      'You want to identify duplicate or similar services',
+      'You want to reduce your recurring expenses',
+      'You need to track your EMI payments',
+    ],
+    
+    whatItReturns: [
+      'List of detected recurring payments with confidence scores',
+      'Total monthly recurring estimate',
+      'Potential savings from cancellation candidates',
+      'Renewal reminders and price increase alerts',
+      'Anomaly detection (duplicates, price increases)',
+      'Engaging questions to help review subscriptions',
+      'Category breakdown of recurring payments',
+    ],
+    
+    responsibilities: [
+      'Detect recurring payments from transaction patterns',
+      'Normalize and cluster merchant names for accurate grouping',
+      'Analyze payment frequency (weekly/monthly/quarterly/yearly)',
+      'Calculate confidence scores based on cadence, amount, and category',
+      'Assess renewal risk (price increases, irregular patterns)',
+      'Assess usage risk (potentially unused subscriptions)',
+      'Generate personalized recommendations (keep/cancel/downgrade/review)',
+      'Create renewal reminders and notifications',
+      'Detect anomalies like duplicate charges',
+    ],
+    boundaries: [
+      'Do NOT cancel subscriptions automatically',
+      'Do NOT access external subscription APIs',
+      'Do NOT guarantee 100% detection accuracy',
+      'Do NOT provide financial advice',
+      'Do NOT handle actual payment processing',
+      'Do NOT track real-time subscription usage',
+    ],
+    keywords: [
+      'subscription', 'subscriptions', 'recurring', 'emi', 'bill', 'bills',
+      'netflix', 'spotify', 'amazon prime', 'hotstar', 'renewal', 'renew',
+      'auto-debit', 'autodebit', 'monthly charge', 'cancel subscription',
+      'my subscriptions', 'streaming', 'membership', 'insurance premium',
+      'utility bill', 'telecom', 'mobile bill', 'broadband',
+    ],
+    keywordWeights: {
+      // Direct subscription queries
+      'my subscriptions': 10,
+      'show subscriptions': 10,
+      'list subscriptions': 10,
+      'recurring payments': 10,
+      'detect subscriptions': 10,
+      'find subscriptions': 10,
+      'subscription review': 9,
+      'subscription audit': 9,
+      'subscription cleanup': 9,
+      // Cancel/review queries
+      'cancel subscription': 8,
+      'unused subscription': 9,
+      'forgotten subscription': 9,
+      'which subscriptions': 8,
+      // EMI queries
+      'emi payments': 8,
+      'my emis': 8,
+      'loan payments': 8,
+      // Bill queries
+      'monthly bills': 8,
+      'recurring bills': 8,
+      'utility bills': 7,
+      // Renewal queries
+      'renewal reminder': 8,
+      'when does.*renew': 8,
+      'upcoming renewals': 8,
+      // Service-specific
+      'netflix': 6,
+      'spotify': 6,
+      'amazon prime': 6,
+      'hotstar': 6,
+      'youtube premium': 6,
+      // Auto-debit
+      'auto-debit': 7,
+      'autodebit': 7,
+      'auto debit': 7,
+      'standing instruction': 7,
+      // Savings
+      'subscription savings': 9,
+      'save on subscriptions': 9,
+      'reduce subscriptions': 8,
+    },
+    toolNames: [
+      'detect_subscriptions',
+      'get_subscription_summary',
+      'get_subscription_notifications',
+    ],
+    priority: 2,
+    exampleQueries: [
+      'Show my subscriptions',
+      'What recurring payments do I have?',
+      'Find my unused subscriptions',
+      'How much do I spend on subscriptions monthly?',
+      'When is my Netflix renewal?',
+      'Which subscriptions can I cancel?',
+      'Show my EMI payments',
+      'List all my bills and subscriptions',
+    ],
+    requiredFields: ['userId'],
+    optionalFields: ['months', 'includeNotifications'],
+    canAnswerIntents: ['subscription_detection', 'recurring_analysis', 'subscription_review', 'cancellation_advice'],
+  },
+
+  // -------------------------------------------------------------------------
+  // 11. ADMIN AGENT (META-ORCHESTRATOR)
+  // -------------------------------------------------------------------------
+  {
+    id: 'admin',
+    name: 'Admin Agent (Meta-Orchestrator)',
+    description: 'Conversation Flow Controller - Analyzes conversation state and recommends next steps',
+    
+    detailedDescription: `
+      The Admin Agent is the "air traffic controller" of the multi-agent system.
+      
+      It analyzes the current conversation state (transcript, user profile, app state) and 
+      makes intelligent decisions about:
+      1. What question to ask next (to gather missing information)
+      2. Which language to use (English, Hindi, Hinglish, Marathi, etc.)
+      3. How to phrase the question (simple, friendly, formal variants)
+      4. Which downstream agent should handle the next step
+      
+      This is an INTERNAL meta-agent that works behind the scenes. It doesn't directly 
+      answer user questions but ensures smooth conversation flow and optimal agent routing.
+      
+      Key features:
+      - Dynamic question generation (no hardcoded scripts)
+      - Language detection from transcript patterns
+      - High-conversion question prioritization (short, specific, action-oriented)
+      - Compliance checks (suggests disclaimers for investment/credit topics)
+      - Robust handling of incomplete information
+      
+      The Admin Agent outputs structured JSON that other system components use to drive 
+      the conversation forward.
+    `,
+    
+    analogy: 'Like an air traffic controller who directs aircraft (agents) based on current conditions and priorities.',
+    
+    whenToUse: [
+      'The system needs to determine the next best question to ask',
+      'Language detection is needed from user transcript',
+      'Agent routing decisions are required',
+      'Conversation stage identification is needed',
+      'Compliance checks are required for sensitive topics',
+    ],
+    
+    whatItReturns: [
+      'Intent summary and conversation stage',
+      'Language recommendation with alternatives',
+      'Primary question with 2 alternatives',
+      'Question rephrases (simple, friendly, formal)',
+      'Next agent recommendation with confidence',
+      'Compliance notes and disclaimer suggestions',
+    ],
+    
+    responsibilities: [
+      'Analyze conversation transcript and extract user intent',
+      'Detect conversation stage (onboarding/data-collection/insight-delivery/action/follow-up)',
+      'Identify missing fields needed to proceed',
+      'Detect user language from transcript patterns',
+      'Generate dynamic questions targeting specific fields',
+      'Route to optimal downstream agent',
+      'Check for compliance needs (disclaimers)',
+      'Avoid sensitive data collection when unnecessary',
+    ],
+    boundaries: [
+      'Do NOT answer user questions directly',
+      'Do NOT execute financial calculations',
+      'Do NOT access transaction data',
+      'Do NOT make financial recommendations',
+      'Do NOT create budget plans',
+      'Do NOT forecast spending',
+      'Do NOT perform actual analysis',
+    ],
+    keywords: [], // Internal meta-agent - not directly triggered by user queries
+    keywordWeights: {},
+    toolNames: [
+      'analyze_conversation_flow',
+    ],
+    priority: 0, // Highest priority - meta-orchestrator
+    exampleQueries: [], // Not directly queried by users
+    requiredFields: ['transcript'],
+    optionalFields: ['userProfile', 'appState', 'agentCatalog'],
+    canAnswerIntents: ['flow_analysis', 'agent_routing', 'question_generation'],
+  },
+
+  // -------------------------------------------------------------------------
+  // 12. FINANCE ASSISTANT AGENT
   // -------------------------------------------------------------------------
   {
     id: 'finance_assistant',
@@ -925,6 +1301,9 @@ export const AGENT_ROLES: AgentRole[] = [
     toolNames: [], // No direct OpenAI tools
     priority: 10, // Lowest priority - used internally
     exampleQueries: [], // Not directly queried
+    requiredFields: [],
+    optionalFields: [],
+    canAnswerIntents: [],
   },
 ];
 

@@ -1195,14 +1195,14 @@ export default function AssistantPage() {
     gcTime: 10 * 60 * 1000, // 10 minutes
   });
 
-  // Fetch conversations - cached for 30 seconds, refetch on reconnect
+  // Fetch conversations - cached for 30 seconds
   const { data: conversationsData, refetch: refetchConversations } = useQuery({
     queryKey: queryKeys.assistant.conversations(),
     queryFn: () => api.getConversations(),
     staleTime: 30 * 1000, // 30 seconds
-    refetchOnWindowFocus: true, // Refetch when user returns to tab
     refetchOnReconnect: true, // Refetch on network reconnect
     retry: 2,
+    // refetchOnWindowFocus defaults to false (set in providers.tsx) to reduce unnecessary requests
   });
 
   // Fetch messages for active conversation - cached for 1 minute
@@ -1211,17 +1211,13 @@ export default function AssistantPage() {
     queryFn: () => activeConversation ? api.getMessages(activeConversation) : Promise.resolve({ messages: [] }),
     enabled: !!activeConversation,
     staleTime: 60 * 1000, // 1 minute
-    refetchOnWindowFocus: true, // Refetch when user returns to tab
     refetchOnReconnect: true,
     retry: 2,
+    // refetchOnWindowFocus defaults to false (set in providers.tsx) to reduce unnecessary requests
   });
 
-  // Refetch messages when conversation changes or after processing
-  useEffect(() => {
-    if (activeConversation && !isGenerating) {
-      refetchMessages();
-    }
-  }, [activeConversation, isGenerating, refetchMessages]);
+  // Note: React Query automatically refetches when queryKey (activeConversation) changes
+  // No need for manual refetchMessages() - it was causing duplicate network requests
 
   const createConversationMutation = useMutation({
     mutationFn: () => api.createConversation(),
@@ -1242,6 +1238,9 @@ export default function AssistantPage() {
 
   // Track which conversation the pending request belongs to (sync check)
   const pendingRequestConversationRef = useRef<string | null>(null);
+  
+  // Mutex to prevent concurrent conversation creation (prevents duplicate chats)
+  const isCreatingConversationRef = useRef(false);
 
   const sendMessageMutation = useMutation({
     mutationFn: ({ text, conversationId }: { text: string; conversationId: string }) => {
@@ -1273,18 +1272,29 @@ export default function AssistantPage() {
       setLastFailedMessage(null);
       abortControllerRef.current = null;
       
-      // IMMEDIATE cache update - add assistant message directly (no extra network request)
+      // IMMEDIATE cache update - add both user message and assistant message
       // This eliminates the lag caused by invalidateQueries triggering a refetch
       queryClient.setQueryData(
         queryKeys.assistant.messages(targetConversationId),
-        (old: { messages: Message[] } | undefined) => ({
-          messages: [
-            // Keep existing messages, remove temp optimistic message
-            ...(old?.messages?.filter(m => !m.id.startsWith('temp-')) || []),
-            // Add the new assistant message immediately
-            response.message,
-          ],
-        })
+        (old: { messages: Message[] } | undefined) => {
+          // Filter out temp messages but keep real ones
+          const existingMessages = old?.messages?.filter(m => !m.id.startsWith('temp-')) || [];
+          
+          return {
+            messages: [
+              ...existingMessages,
+              // Add user message (reconstructed from mutation variables)
+              {
+                id: `user-${Date.now()}`, // Temporary ID until cache refresh
+                role: 'user' as const,
+                content: variables.text,
+                createdAt: new Date().toISOString(),
+              },
+              // Add assistant message from response
+              response.message,
+            ],
+          };
+        }
       );
       
       // Only invalidate conversations (for sidebar title update) - lightweight
@@ -1387,6 +1397,13 @@ export default function AssistantPage() {
     setIsGenerating(true);
     
     if (!activeConversation) {
+      // Prevent concurrent conversation creation (mutex pattern)
+      if (isCreatingConversationRef.current) {
+        setIsGenerating(false);
+        return; // Already creating a conversation, don't duplicate
+      }
+      isCreatingConversationRef.current = true;
+      
       try {
         const savedInput = input;
         setInput('');
@@ -1411,6 +1428,8 @@ export default function AssistantPage() {
         pendingRequestConversationRef.current = null;
         setPendingConversationId(null);
         return;
+      } finally {
+        isCreatingConversationRef.current = false;
       }
     }
 
@@ -1458,8 +1477,38 @@ export default function AssistantPage() {
   // Memoized message content parser
   const parseMessageContent = useCallback((content: string | object): { text: string; data?: AssistantResponseData } => {
     const extractFromObject = (obj: Record<string, unknown>): { text: string; data?: AssistantResponseData } => {
-      const text = (obj.text as string) || '';
+      let text = (obj.text as string) || '';
       const data = obj.data as AssistantResponseData | undefined;
+      
+      // If text is empty but data exists, try to extract readable text from data
+      if (!text && data && typeof data === 'object') {
+        const dataObj = data as Record<string, unknown>;
+        
+        // Handle different data types - extract summary or meaningful text
+        if (dataObj.type === 'savings_plan' && dataObj.plan) {
+          const plan = dataObj.plan as Record<string, unknown>;
+          text = (plan.summary as string) || 'Here is your savings plan:';
+        } else if (dataObj.type === 'optimization' && dataObj.summary) {
+          text = dataObj.summary as string;
+        } else if (dataObj.type === 'comprehensive_advice' && dataObj.summary) {
+          text = dataObj.summary as string;
+        } else if (dataObj.type === 'scenario_result' && dataObj.summary) {
+          text = dataObj.summary as string;
+        } else if (dataObj.summary) {
+          text = dataObj.summary as string;
+        } else if (dataObj.text) {
+          text = dataObj.text as string;
+        } else if (dataObj.type) {
+          // Fallback: generate generic message based on type
+          text = `Here are the results for your ${String(dataObj.type).replace(/_/g, ' ')} request:`;
+        }
+      }
+      
+      // Final fallback: if still no text, show a generic message
+      if (!text && data) {
+        text = 'Here are the results:';
+      }
+      
       return { text, data };
     };
 

@@ -17,10 +17,10 @@ export function useCreateTransaction() {
   return useMutation({
     mutationFn: (data: CreateTransactionData) => api.createTransaction(data),
     onSuccess: () => {
-      // Invalidate all transaction queries
+      // Invalidate transactions + analytics/forecast so dashboard charts stay fresh
       queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
-      // Also invalidate analytics since they depend on transactions
       queryClient.invalidateQueries({ queryKey: queryKeys.analytics.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.forecast.all });
     },
   });
 }
@@ -33,10 +33,9 @@ export function useUpdateTransaction() {
     mutationFn: ({ id, data }: { id: string; data: Partial<CreateTransactionData> }) => 
       api.updateTransaction(id, data),
     onSuccess: () => {
-      // Invalidate all transaction queries
       queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
-      // Also invalidate analytics
       queryClient.invalidateQueries({ queryKey: queryKeys.analytics.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.forecast.all });
     },
   });
 }
@@ -48,10 +47,9 @@ export function useDeleteTransaction() {
   return useMutation({
     mutationFn: (id: string) => api.deleteTransaction(id),
     onSuccess: () => {
-      // Invalidate all transaction queries
       queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
-      // Also invalidate analytics
       queryClient.invalidateQueries({ queryKey: queryKeys.analytics.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.forecast.all });
     },
   });
 }

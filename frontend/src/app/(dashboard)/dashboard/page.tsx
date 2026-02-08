@@ -1,12 +1,12 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { TrendingUp, TrendingDown, Wallet, Percent, ArrowUp, ArrowDown, ArrowRight } from 'lucide-react';
+import { TrendingUp, TrendingDown, Wallet, Percent, ArrowUp, ArrowDown, ArrowRight, AlertTriangle } from 'lucide-react';
 import {
   BarChart,
   Bar,
@@ -25,17 +25,20 @@ import {
   AreaChart,
   ReferenceLine,
 } from 'recharts';
+import dynamic from 'next/dynamic';
 import {
-  SpendingInsights,
-  UpcomingRecurring,
-  ForecastCard,
   PeriodFilter,
   getDateRange,
-  SavingsTrend,
-  DayOfWeekChart,
-  IncomeExpenseCompare,
 } from '@/components/dashboard';
 import type { PeriodType, DateRange } from '@/components/dashboard';
+
+// Lazy load heavy chart/analysis components for better initial page load
+const SpendingInsights = dynamic(() => import('@/components/dashboard').then(m => ({ default: m.SpendingInsights })), { ssr: false });
+const UpcomingRecurring = dynamic(() => import('@/components/dashboard').then(m => ({ default: m.UpcomingRecurring })), { ssr: false });
+const ForecastCard = dynamic(() => import('@/components/dashboard').then(m => ({ default: m.ForecastCard })), { ssr: false });
+const SavingsTrend = dynamic(() => import('@/components/dashboard').then(m => ({ default: m.SavingsTrend })), { ssr: false });
+const DayOfWeekChart = dynamic(() => import('@/components/dashboard').then(m => ({ default: m.DayOfWeekChart })), { ssr: false });
+const IncomeExpenseCompare = dynamic(() => import('@/components/dashboard').then(m => ({ default: m.IncomeExpenseCompare })), { ssr: false });
 
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16'];
 
@@ -46,13 +49,13 @@ export default function DashboardPage() {
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodType>('this_month');
   const [dateRange, setDateRange] = useState<DateRange>(() => getDateRange('this_month'));
 
-  const handlePeriodChange = (period: PeriodType, range: DateRange) => {
+  const handlePeriodChange = useCallback((period: PeriodType, range: DateRange) => {
     setSelectedPeriod(period);
     setDateRange(range);
-  };
+  }, []);
 
   // Current period data with date range filtering
-  const { data: summaryData, isLoading: summaryLoading } = useQuery({
+  const { data: summaryData, isLoading: summaryLoading, isError: summaryError } = useQuery({
     queryKey: ['summary', dateRange.from.toISOString(), dateRange.to.toISOString()],
     queryFn: () => api.getSummary({ 
       period: 'monthly',
@@ -62,7 +65,7 @@ export default function DashboardPage() {
     staleTime: 2 * 60 * 1000, // 2 minutes - summary data updates frequently
   });
 
-  const { data: categoriesData, isLoading: categoriesLoading } = useQuery({
+  const { data: categoriesData, isLoading: categoriesLoading, isError: categoriesError } = useQuery({
     queryKey: ['categories-breakdown', dateRange.from.toISOString(), dateRange.to.toISOString()],
     queryFn: () => api.getCategoryBreakdown({ 
       type: 'expense',
@@ -73,7 +76,7 @@ export default function DashboardPage() {
   });
 
   // Trends always shows last 12 months regardless of period filter
-  const { data: trendsData, isLoading: trendsLoading } = useQuery({
+  const { data: trendsData, isLoading: trendsLoading, isError: trendsError } = useQuery({
     queryKey: ['trends'],
     queryFn: () => api.getTrends({ interval: 'month' }),
     staleTime: 10 * 60 * 1000, // 10 minutes - trends change slowly
@@ -91,15 +94,15 @@ export default function DashboardPage() {
     staleTime: 5 * 60 * 1000, // 5 minutes - recurring rules rarely change
   });
 
-  // Get transactions for day-of-week analysis
+  // Get recent transactions for day-of-week analysis (reduced from 500 to 50 for performance)
   const { data: transactionsData, isLoading: transactionsLoading } = useQuery({
     queryKey: ['transactions-dashboard', dateRange.from.toISOString(), dateRange.to.toISOString()],
     queryFn: () => api.getTransactions({ 
-      limit: 500,
+      limit: 50,
       from: dateRange.from.toISOString(),
       to: dateRange.to.toISOString(),
     }),
-    staleTime: 60 * 1000, // 1 minute - transactions may be added frequently
+    staleTime: 2 * 60 * 1000, // 2 minutes - recent transactions for chart
   });
 
   // Calculate aggregated totals for the selected period
@@ -197,7 +200,7 @@ export default function DashboardPage() {
     };
   }, [trendsData]);
 
-  const renderChangeIndicator = (change: number, inverseColors = false) => {
+  const renderChangeIndicator = useCallback((change: number, inverseColors = false) => {
     if (change === 0) return null;
     const isPositive = change > 0;
     const color = inverseColors
@@ -211,7 +214,7 @@ export default function DashboardPage() {
         {Math.abs(change)}%
       </span>
     );
-  };
+  }, []);
 
   return (
     <div className="space-y-6">
@@ -229,6 +232,16 @@ export default function DashboardPage() {
           customRange={selectedPeriod === 'custom' ? { from: dateRange.from, to: dateRange.to } : undefined}
         />
       </div>
+
+      {/* Error banner */}
+      {(summaryError || categoriesError || trendsError) && (
+        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4 flex items-center gap-3">
+          <AlertTriangle className="h-5 w-5 text-red-500 shrink-0" />
+          <p className="text-sm text-red-700 dark:text-red-400">
+            Some data failed to load. Please refresh the page or try again later.
+          </p>
+        </div>
+      )}
 
       {/* Summary Cards with Comparisons */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">

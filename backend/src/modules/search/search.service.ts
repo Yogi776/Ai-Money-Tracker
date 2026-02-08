@@ -380,6 +380,7 @@ export class SearchService {
   }
 
   // Get search suggestions (merchants, categories, tags)
+  // Optimized: Run all 3 queries in parallel for faster response
   async getSuggestions(userId: string, query: string): Promise<{
     merchants: { name: string; count: number }[];
     categories: { name: string; count: number }[];
@@ -387,44 +388,45 @@ export class SearchService {
   }> {
     const term = query.toLowerCase();
 
-    // Get matching merchants with count
-    const merchantResults = await prisma.transaction.groupBy({
-      by: ['merchant'],
-      where: {
-        userId,
-        merchant: { 
-          not: null,
-          contains: term, 
-          mode: 'insensitive' 
+    // Run all queries in parallel for better performance
+    const [merchantResults, categoryResults, tagResults] = await Promise.all([
+      // Get matching merchants with count
+      prisma.transaction.groupBy({
+        by: ['merchant'],
+        where: {
+          userId,
+          merchant: { 
+            not: null,
+            contains: term, 
+            mode: 'insensitive' 
+          },
         },
-      },
-      _count: { merchant: true },
-      orderBy: { _count: { merchant: 'desc' } },
-      take: 5,
-    });
-
-    // Get matching categories
-    const categoryResults = await prisma.category.findMany({
-      where: {
-        userId,
-        name: { contains: term, mode: 'insensitive' },
-      },
-      select: {
-        name: true,
-        _count: { select: { transactions: true } },
-      },
-      take: 5,
-    });
-
-    // Get matching tags
-    const tagResults = await prisma.transaction.findMany({
-      where: {
-        userId,
-        tags: { hasSome: [term] },
-      },
-      select: { tags: true },
-      take: 50,
-    });
+        _count: { merchant: true },
+        orderBy: { _count: { merchant: 'desc' } },
+        take: 5,
+      }),
+      // Get matching categories
+      prisma.category.findMany({
+        where: {
+          userId,
+          name: { contains: term, mode: 'insensitive' },
+        },
+        select: {
+          name: true,
+          _count: { select: { transactions: true } },
+        },
+        take: 5,
+      }),
+      // Get matching tags
+      prisma.transaction.findMany({
+        where: {
+          userId,
+          tags: { hasSome: [term] },
+        },
+        select: { tags: true },
+        take: 50,
+      }),
+    ]);
 
     // Count tag occurrences
     const tagCounts = new Map<string, number>();

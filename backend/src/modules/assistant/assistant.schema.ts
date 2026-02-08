@@ -53,3 +53,41 @@ export interface AssistantResponse {
   };
   suggestions?: string[];
 }
+
+// =============================================================================
+// ADMIN AGENT SCHEMAS
+// =============================================================================
+
+// Supported languages for Admin Agent
+export const SUPPORTED_LANGUAGES = [
+  'English', 'Hindi', 'Hinglish', 'Marathi', 'Tamil', 
+  'Telugu', 'Kannada', 'Bengali', 'Gujarati',
+] as const;
+
+// Admin Agent analyze conversation flow schema
+export const adminAnalyzeSchema = z.object({
+  transcript: z.array(z.object({
+    role: z.enum(['user', 'assistant']),
+    text: z.string().min(1),
+    timestamp: z.string().optional(),
+  })).min(1, 'Transcript must have at least one message'),
+  
+  userProfile: z.object({
+    localeHint: z.string().optional(),
+    preferredLanguage: z.enum(SUPPORTED_LANGUAGES).optional(),
+    ageBand: z.enum(['18-25', '26-35', '36-45', '46-55', '55+']).optional(),
+    riskTolerance: z.enum(['low', 'medium', 'high']).optional(),
+    incomeRange: z.string().optional(),
+  }).optional(),
+  
+  appState: z.object({
+    activeAgent: z.string().optional(),
+    detectedIntent: z.string().optional(),
+    knownFields: z.record(z.unknown()).optional(),
+    missingFields: z.array(z.string()).optional(),
+    lastAgentOutputs: z.record(z.unknown()).optional(),
+    constraints: z.array(z.string()).optional(),
+  }).optional(),
+});
+
+export type AdminAnalyzeInput = z.infer<typeof adminAnalyzeSchema>;

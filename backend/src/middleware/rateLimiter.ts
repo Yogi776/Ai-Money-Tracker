@@ -16,6 +16,27 @@ const createRateLimitHandler = (message: string) => {
   };
 };
 
+/**
+ * SECURITY FIX: Generate a robust rate-limit key.
+ * Previously fell back to 'unknown', which meant ALL unidentifiable requests 
+ * shared a single bucket and could bypass per-IP rate limiting.
+ * Now uses: userId > IP > X-Forwarded-For > User-Agent fingerprint
+ */
+function getRateLimitKey(req: { user?: { userId: string }; ip?: string; headers: Record<string, string | string[] | undefined> }): string {
+  if (req.user?.userId) return `user:${req.user.userId}`;
+  if (req.ip) return `ip:${req.ip}`;
+  
+  // Fallback to X-Forwarded-For (common behind proxies/load balancers)
+  const forwarded = req.headers['x-forwarded-for'];
+  const forwardedIp = Array.isArray(forwarded) ? forwarded[0] : forwarded?.split(',')[0]?.trim();
+  if (forwardedIp) return `fwd:${forwardedIp}`;
+  
+  // Last resort: create a fingerprint from User-Agent + Accept-Language
+  const ua = req.headers['user-agent'] || '';
+  const lang = req.headers['accept-language'] || '';
+  return `fp:${ua}:${lang}`;
+}
+
 // Standard rate limiter
 export const standardRateLimiter = rateLimit({
   windowMs: env.RATE_LIMIT_WINDOW_MS,
@@ -23,10 +44,7 @@ export const standardRateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   handler: createRateLimitHandler('Too many requests, please try again later'),
-  keyGenerator: (req) => {
-    // Use user ID if authenticated, otherwise IP
-    return req.user?.userId || req.ip || 'unknown';
-  },
+  keyGenerator: (req) => getRateLimitKey(req),
   skip: () => env.NODE_ENV === 'test', // Skip in test environment
 });
 
@@ -37,10 +55,7 @@ export const authRateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   handler: createRateLimitHandler('Too many authentication attempts, please try again later'),
-  keyGenerator: (req) => {
-    // Use IP for auth endpoints
-    return req.ip || 'unknown';
-  },
+  keyGenerator: (req) => getRateLimitKey(req),
   skip: () => env.NODE_ENV === 'test',
 });
 
@@ -51,8 +66,6 @@ export const assistantRateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   handler: createRateLimitHandler('Too many assistant requests, please try again later'),
-  keyGenerator: (req) => {
-    return req.user?.userId || req.ip || 'unknown';
-  },
+  keyGenerator: (req) => getRateLimitKey(req),
   skip: () => env.NODE_ENV === 'test',
 });

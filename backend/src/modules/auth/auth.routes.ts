@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { authController } from './auth.controller.js';
 import { authenticate } from '../../middleware/auth.js';
-import { authRateLimiter } from '../../middleware/rateLimiter.js';
+import { authRateLimiter, standardRateLimiter } from '../../middleware/rateLimiter.js';
 
 const router = Router();
 
@@ -80,7 +80,7 @@ router.post('/login', authRateLimiter, authController.login);
  *       200:
  *         description: Logout successful
  */
-router.post('/logout', authController.logout);
+router.post('/logout', standardRateLimiter, authController.logout);
 
 /**
  * @swagger
@@ -171,7 +171,7 @@ router.post('/forgot-password', authRateLimiter, authController.forgotPassword);
  *       200:
  *         description: Token validity status
  */
-router.get('/verify-reset-token/:token', authController.verifyResetToken);
+router.get('/verify-reset-token/:token', authRateLimiter, authController.verifyResetToken);
 
 /**
  * @swagger

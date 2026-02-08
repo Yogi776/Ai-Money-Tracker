@@ -8,6 +8,7 @@ import { env, isProduction, isDevelopment } from './config/env.js';
 import { requestIdMiddleware, httpLogger } from './middleware/requestContext.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { standardRateLimiter } from './middleware/rateLimiter.js';
+import { csrfTokenSetter, csrfProtection } from './middleware/csrf.js';
 import { swaggerSpec } from './config/swagger.js';
 
 // Routes
@@ -52,8 +53,9 @@ export function createApp(): Express {
           return callback(null, true);
         }
         
-        // Allow Vercel preview deployments
-        if (origin.endsWith('.vercel.app')) {
+        // Allow only YOUR Vercel preview deployments (project-specific pattern)
+        // SECURITY FIX: Previously allowed ANY .vercel.app domain including attacker-controlled
+        if (/^https:\/\/ai-money-tracker[a-z0-9-]*\.vercel\.app$/.test(origin)) {
           return callback(null, true);
         }
         
@@ -66,7 +68,7 @@ export function createApp(): Express {
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'X-CSRF-Token'],
     })
   );
 
@@ -82,19 +84,42 @@ export function createApp(): Express {
   // Rate limiting (applies to all routes)
   app.use(standardRateLimiter);
 
+  // CSRF protection (sets token cookie + validates on state-changing requests)
+  app.use(csrfTokenSetter);
+  app.use(csrfProtection);
+
   // Health check - basic (always available)
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
   });
 
   // Detailed health check for monitoring
-  // In production, only return minimal info to prevent information disclosure
+  // SECURITY FIX: In production, only expose minimal status (healthy/degraded).
+  // Detailed info (memory, uptime, DB timing) is only available in development.
   app.get('/health/detailed', async (_req, res) => {
+    // In production, return only healthy/degraded status
+    if (isProduction) {
+      let dbOk = false;
+      try {
+        const { prisma } = await import('./config/database.js');
+        await prisma.$queryRaw`SELECT 1`;
+        dbOk = true;
+      } catch {
+        // DB unreachable
+      }
+      
+      res.json({
+        status: dbOk ? 'healthy' : 'degraded',
+        timestamp: new Date().toISOString(),
+      });
+      return;
+    }
+    
+    // In development, return detailed information
     const startTime = Date.now();
     let dbStatus = 'unknown';
     
     try {
-      // Test database connection
       const { prisma } = await import('./config/database.js');
       await prisma.$queryRaw`SELECT 1`;
       dbStatus = 'connected';
@@ -103,19 +128,6 @@ export function createApp(): Express {
     }
     
     const responseTime = Date.now() - startTime;
-    
-    // In production, return minimal information
-    if (isProduction) {
-      res.json({
-        status: dbStatus === 'connected' ? 'healthy' : 'degraded',
-        timestamp: new Date().toISOString(),
-        database: dbStatus,
-        responseTime: `${responseTime}ms`,
-      });
-      return;
-    }
-    
-    // In development, return detailed information
     const memoryUsage = process.memoryUsage();
     res.json({
       status: dbStatus === 'connected' ? 'healthy' : 'degraded',

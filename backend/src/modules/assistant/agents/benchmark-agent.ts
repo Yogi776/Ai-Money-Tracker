@@ -511,6 +511,10 @@ export class BenchmarkAgent {
   // PRIVATE HELPER METHODS
   // =============================================================================
 
+  /**
+   * Get user spending data for benchmark comparison
+   * OPTIMIZED: Parallelized income and expense queries
+   */
   private async getUserSpendingData(userId: string): Promise<{
     monthlyIncome: number;
     totalExpenses: number;
@@ -520,28 +524,30 @@ export class BenchmarkAgent {
     const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 3, 1);
     const monthsAnalyzed = 3;
 
-    // Get income
-    const income = await prisma.transaction.aggregate({
-      where: {
-        userId,
-        type: 'income',
-        occurredAt: { gte: threeMonthsAgo },
-      },
-      _sum: { amount: true },
-    });
+    // OPTIMIZATION: Run income and expense queries in parallel
+    const [income, expenses] = await Promise.all([
+      // Get income
+      prisma.transaction.aggregate({
+        where: {
+          userId,
+          type: 'income',
+          occurredAt: { gte: threeMonthsAgo },
+        },
+        _sum: { amount: true },
+      }),
+      // Get expenses by category
+      prisma.transaction.groupBy({
+        by: ['categoryId'],
+        where: {
+          userId,
+          type: 'expense',
+          occurredAt: { gte: threeMonthsAgo },
+        },
+        _sum: { amount: true },
+      }),
+    ]);
 
-    // Get expenses by category
-    const expenses = await prisma.transaction.groupBy({
-      by: ['categoryId'],
-      where: {
-        userId,
-        type: 'expense',
-        occurredAt: { gte: threeMonthsAgo },
-      },
-      _sum: { amount: true },
-    });
-
-    // Get category names
+    // Get category names (depends on expenses results)
     const categoryIds = expenses.map(e => e.categoryId);
     const categories = await prisma.category.findMany({
       where: { id: { in: categoryIds } },

@@ -19,10 +19,24 @@ class CacheService {
     }
 
     try {
-      this.redisClient = createClient({ url: env.REDIS_URL });
+      this.redisClient = createClient({
+        url: env.REDIS_URL,
+        socket: {
+          reconnectStrategy: (retries: number) => {
+            if (retries > 5) {
+              logger.warn('Redis max reconnect attempts reached, giving up');
+              return false; // Stop reconnecting
+            }
+            return Math.min(retries * 500, 3000); // Exponential backoff, max 3s
+          },
+          connectTimeout: 10000, // 10 second connection timeout
+        },
+      });
 
       this.redisClient.on('error', (err) => {
-        logger.error({ error: err.message }, 'Redis cache client error');
+        if (this.isConnected) {
+          logger.error({ error: err.message }, 'Redis cache client error');
+        }
         this.isConnected = false;
       });
 
@@ -37,8 +51,17 @@ class CacheService {
 
       await this.redisClient.connect();
     } catch (error) {
-      logger.warn({ error }, 'Failed to connect to Redis cache');
+      logger.warn({ error }, 'Failed to connect to Redis cache, running without cache');
+      // Ensure client is fully cleaned up on connection failure
+      try {
+        if (this.redisClient) {
+          await this.redisClient.disconnect();
+        }
+      } catch {
+        // Ignore disconnect errors
+      }
       this.redisClient = null;
+      this.isConnected = false;
     }
   }
 

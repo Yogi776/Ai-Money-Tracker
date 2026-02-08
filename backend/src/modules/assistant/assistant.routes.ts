@@ -158,4 +158,105 @@ router.delete('/conversations/all', assistantController.deleteAllConversations);
  */
 router.delete('/conversations/:id', assistantController.deleteConversation);
 
+/**
+ * @swagger
+ * /api/v1/assistant/admin/analyze:
+ *   post:
+ *     tags: [Assistant]
+ *     summary: Analyze conversation flow using Admin Agent
+ *     description: |
+ *       Meta-orchestrator that analyzes conversation transcript and state to recommend:
+ *       - Best next question(s) to ask
+ *       - Optimal language (English/Hindi/Hinglish/etc.)
+ *       - Question rephrases (simple, friendly, formal)
+ *       - Which downstream agent should handle next step
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - transcript
+ *             properties:
+ *               transcript:
+ *                 type: array
+ *                 description: Conversation messages
+ *                 items:
+ *                   type: object
+ *                   required:
+ *                     - role
+ *                     - text
+ *                   properties:
+ *                     role:
+ *                       type: string
+ *                       enum: [user, assistant]
+ *                     text:
+ *                       type: string
+ *                     timestamp:
+ *                       type: string
+ *                       format: date-time
+ *               userProfile:
+ *                 type: object
+ *                 properties:
+ *                   localeHint:
+ *                     type: string
+ *                   preferredLanguage:
+ *                     type: string
+ *                     enum: [English, Hindi, Hinglish, Marathi, Tamil, Telugu, Kannada, Bengali, Gujarati]
+ *                   ageBand:
+ *                     type: string
+ *                     enum: ['18-25', '26-35', '36-45', '46-55', '55+']
+ *                   riskTolerance:
+ *                     type: string
+ *                     enum: [low, medium, high]
+ *                   incomeRange:
+ *                     type: string
+ *               appState:
+ *                 type: object
+ *                 properties:
+ *                   activeAgent:
+ *                     type: string
+ *                   detectedIntent:
+ *                     type: string
+ *                   knownFields:
+ *                     type: object
+ *                   missingFields:
+ *                     type: array
+ *                     items:
+ *                       type: string
+ *                   constraints:
+ *                     type: array
+ *                     items:
+ *                       type: string
+ *     responses:
+ *       200:
+ *         description: Admin Agent analysis result
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     intentSummary:
+ *                       type: string
+ *                     conversationStage:
+ *                       type: string
+ *                     language:
+ *                       type: object
+ *                     nextStep:
+ *                       type: object
+ *                     questions:
+ *                       type: object
+ *                     adminNotes:
+ *                       type: object
+ */
+router.post('/admin/analyze', assistantRateLimiter, assistantController.analyzeConversationFlow);
+
 export { router as assistantRoutes };

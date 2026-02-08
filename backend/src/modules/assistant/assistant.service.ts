@@ -1,9 +1,14 @@
 import { prisma } from '../../config/database.js';
 import { AppError } from '../../utils/errors.js';
 import { logger } from '../../utils/logger.js';
+import { cacheService } from '../../services/cache.service.js';
 import { assistantOrchestrator, OrchestratorResponse } from './orchestrator.js';
 import { CreateConversationInput, ConversationResponse, Message, AssistantResponse, AIModel } from './assistant.schema.js';
 import { AIModelId } from '../../services/openai.service.js';
+import crypto from 'crypto';
+
+// Cache TTL for assistant responses (2 minutes)
+const ASSISTANT_CACHE_TTL = 120;
 
 export class AssistantService {
   // Create a new conversation
@@ -18,8 +23,8 @@ export class AssistantService {
     return this.toConversationResponse(conversation);
   }
 
-  // Get all conversations for user
-  async getConversations(userId: string): Promise<ConversationResponse[]> {
+  // Get conversations for user with pagination
+  async getConversations(userId: string, limit: number = 20, offset: number = 0): Promise<ConversationResponse[]> {
     const conversations = await prisma.assistantConversation.findMany({
       where: { userId },
       include: {
@@ -30,6 +35,8 @@ export class AssistantService {
         _count: { select: { messages: true } },
       },
       orderBy: { updatedAt: 'desc' },
+      take: limit,
+      skip: offset,
     });
 
     return conversations.map(conv => ({
@@ -44,8 +51,8 @@ export class AssistantService {
     }));
   }
 
-  // Get messages for a conversation
-  async getMessages(userId: string, conversationId: string): Promise<Message[]> {
+  // Get messages for a conversation with pagination
+  async getMessages(userId: string, conversationId: string, limit: number = 50, offset: number = 0): Promise<Message[]> {
     // Verify conversation belongs to user
     const conversation = await prisma.assistantConversation.findFirst({
       where: { id: conversationId, userId },
@@ -58,6 +65,8 @@ export class AssistantService {
     const messages = await prisma.assistantMessage.findMany({
       where: { conversationId },
       orderBy: { createdAt: 'asc' },
+      take: limit,
+      skip: offset,
     });
 
     return messages.map(msg => ({
@@ -69,13 +78,14 @@ export class AssistantService {
   }
 
   // Send a message and get response
+  // Optimized: Parallelized independent DB queries (5 queries -> 3 round-trips)
   async sendMessage(
     userId: string,
     conversationId: string,
     text: string,
     model?: AIModel
   ): Promise<AssistantResponse> {
-    // Verify conversation belongs to user
+    // 1. Verify conversation belongs to user (must be first)
     const conversation = await prisma.assistantConversation.findFirst({
       where: { id: conversationId, userId },
     });
@@ -84,21 +94,22 @@ export class AssistantService {
       throw AppError.notFound('Conversation');
     }
 
-    // Save user message
-    await prisma.assistantMessage.create({
-      data: {
-        conversationId,
-        role: 'user',
-        content: text,
-      },
-    });
-
-    // Get conversation history for context
-    const previousMessages = await prisma.assistantMessage.findMany({
-      where: { conversationId },
-      orderBy: { createdAt: 'asc' },
-      take: 10, // Last 10 messages for context
-    });
+    // 2. Parallel: Save user message + Get LAST 10 messages for context
+    // Note: orderBy desc + take 10 + reverse gets the most recent messages in chronological order
+    const [, previousMessages] = await Promise.all([
+      prisma.assistantMessage.create({
+        data: {
+          conversationId,
+          role: 'user',
+          content: text,
+        },
+      }),
+      prisma.assistantMessage.findMany({
+        where: { conversationId },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+      }).then(msgs => msgs.reverse()), // Reverse to get chronological order
+    ]);
 
     const context = {
       messages: previousMessages.map(m => ({
@@ -107,10 +118,22 @@ export class AssistantService {
       })),
     };
 
-    // Process with orchestrator
+    // 3. Process with orchestrator (AI call) - check cache first for common queries
     let response: OrchestratorResponse;
+    const queryHash = crypto.createHash('md5').update(`${userId}:${text}:${model || 'default'}`).digest('hex');
+    const cacheKey = `assistant:response:${queryHash}`;
+    
     try {
-      response = await assistantOrchestrator.processQuery(userId, text, context, model as AIModelId);
+      // Try cache first for identical queries within TTL
+      const cached = await cacheService.get<OrchestratorResponse>(cacheKey);
+      if (cached) {
+        logger.debug({ cacheKey }, 'Assistant cache hit');
+        response = cached;
+      } else {
+        response = await assistantOrchestrator.processQuery(userId, text, context, model as AIModelId);
+        // Cache the response for identical future queries
+        await cacheService.set(cacheKey, response, ASSISTANT_CACHE_TTL);
+      }
     } catch (error) {
       logger.error({ error, conversationId, userId }, 'Assistant orchestrator error');
       response = {
@@ -120,30 +143,30 @@ export class AssistantService {
       };
     }
 
-    // Save assistant response (content is Json type, no need to stringify)
-    const assistantMessage = await prisma.assistantMessage.create({
-      data: {
-        conversationId,
-        role: 'assistant',
-        content: {
-          text: response.text,
-          data: response.data as object | null,
-          insights: response.insights || [],
-          suggestions: response.suggestions || [],
+    // 4. Parallel: Save assistant response + Update conversation title
+    const [assistantMessage] = await Promise.all([
+      prisma.assistantMessage.create({
+        data: {
+          conversationId,
+          role: 'assistant',
+          content: {
+            text: response.text,
+            data: response.data as object | null,
+            insights: response.insights || [],
+            suggestions: response.suggestions || [],
+          },
         },
-      },
-    });
-
-    // Update conversation
-    await prisma.assistantConversation.update({
-      where: { id: conversationId },
-      data: {
-        title: conversation.title === 'New conversation' 
-          ? text.slice(0, 50) + (text.length > 50 ? '...' : '')
-          : conversation.title,
-        updatedAt: new Date(),
-      },
-    });
+      }),
+      prisma.assistantConversation.update({
+        where: { id: conversationId },
+        data: {
+          title: conversation.title === 'New conversation' 
+            ? text.slice(0, 50) + (text.length > 50 ? '...' : '')
+            : conversation.title,
+          updatedAt: new Date(),
+        },
+      }),
+    ]);
 
     return {
       message: {

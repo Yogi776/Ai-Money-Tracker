@@ -3,6 +3,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, SearchResult, Category, SearchSuggestions, SavedSearch } from '@/lib/api';
+import { queryKeys } from '@/lib/query-keys';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -412,24 +413,28 @@ export default function SearchPage() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Fetch categories for filter
+  // Fetch categories for filter - categories rarely change
   const { data: categoriesData } = useQuery({
-    queryKey: ['categories'],
+    queryKey: queryKeys.categories.all,
     queryFn: () => api.getCategories(),
+    staleTime: 5 * 60 * 1000, // 5 minutes - categories rarely change
+    gcTime: 10 * 60 * 1000,
   });
 
   // Fetch suggestions when typing
   const { data: suggestionsData } = useQuery({
-    queryKey: ['search-suggestions', query],
+    queryKey: queryKeys.search.suggestions(query),
     queryFn: () => api.getSearchSuggestions(query),
     enabled: query.length >= 2,
-    staleTime: 30000,
+    staleTime: 60000, // 1 minute - suggestions can be cached longer
   });
 
-  // Fetch saved searches
+  // Fetch saved searches - these change infrequently
   const { data: savedSearchesData } = useQuery({
-    queryKey: ['saved-searches'],
+    queryKey: queryKeys.search.saved(),
     queryFn: () => api.getSavedSearches(),
+    staleTime: 2 * 60 * 1000, // 2 minutes
+    gcTime: 5 * 60 * 1000,
   });
 
   // Save search mutation
@@ -437,7 +442,7 @@ export default function SearchPage() {
     mutationFn: (data: { name: string; query: string; filters?: Record<string, any> }) => 
       api.createSavedSearch(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['saved-searches'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.search.saved() });
       setShowSaveDialog(false);
       setSavedSearchName('');
     },
@@ -447,7 +452,7 @@ export default function SearchPage() {
   const deleteSavedSearchMutation = useMutation({
     mutationFn: (id: string) => api.deleteSavedSearch(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['saved-searches'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.search.saved() });
     },
   });
 
@@ -513,11 +518,13 @@ export default function SearchPage() {
       amountPreset, customMinAmount, customMaxAmount, paymentMethodFilter, platformFilter, 
       transactionModeFilter, sortBy, sortOrder]);
 
-  // Search query
-  const { data, isLoading } = useQuery({
-    queryKey: ['search', searchParams],
+  // Search query - cache results briefly for back/forward navigation
+  const { data, isLoading, isError: searchError } = useQuery({
+    queryKey: queryKeys.search.results(searchParams || {}),
     queryFn: () => api.search(searchParams!),
     enabled: !!searchParams,
+    staleTime: 30000, // 30 seconds - search results can be cached briefly
+    gcTime: 2 * 60 * 1000, // 2 minutes
   });
 
   const performSearch = (searchTerm: string, applyNLP: boolean = true) => {

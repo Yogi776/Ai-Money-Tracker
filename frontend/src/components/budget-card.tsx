@@ -90,6 +90,7 @@ export function BudgetCard({ budget, onEdit, onDelete }: BudgetCardProps) {
               <button
                 onClick={() => onEdit(budget)}
                 className="text-xs text-primary hover:underline"
+                aria-label={`Edit ${budget.category?.name || ''} budget`}
               >
                 Edit
               </button>
@@ -98,6 +99,7 @@ export function BudgetCard({ budget, onEdit, onDelete }: BudgetCardProps) {
               <button
                 onClick={() => onDelete(budget)}
                 className="text-xs text-red-500 hover:underline"
+                aria-label={`Delete ${budget.category?.name || ''} budget`}
               >
                 Delete
               </button>

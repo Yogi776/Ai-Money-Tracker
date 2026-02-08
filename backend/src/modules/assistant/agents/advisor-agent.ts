@@ -511,6 +511,10 @@ export class AdvisorAgent {
   // PRIVATE HELPER METHODS
   // =============================================================================
 
+  /**
+   * Get financial data for analysis
+   * OPTIMIZED: Parallelized income and expense queries
+   */
   private async getFinancialData(userId: string): Promise<{
     monthlyIncome: number;
     monthlyExpenses: number;
@@ -522,30 +526,32 @@ export class AdvisorAgent {
     const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 3, 1);
     const monthsAnalyzed = 3;
 
-    // Get income
-    const incomeData = await prisma.transaction.aggregate({
-      where: {
-        userId,
-        type: 'income',
-        occurredAt: { gte: threeMonthsAgo },
-      },
-      _sum: { amount: true },
-      _count: true,
-    });
+    // OPTIMIZATION: Run income and expense queries in parallel
+    const [incomeData, expensesByCategory] = await Promise.all([
+      // Get income
+      prisma.transaction.aggregate({
+        where: {
+          userId,
+          type: 'income',
+          occurredAt: { gte: threeMonthsAgo },
+        },
+        _sum: { amount: true },
+        _count: true,
+      }),
+      // Get expenses by category
+      prisma.transaction.groupBy({
+        by: ['categoryId'],
+        where: {
+          userId,
+          type: 'expense',
+          occurredAt: { gte: threeMonthsAgo },
+        },
+        _sum: { amount: true },
+        _count: true,
+      }),
+    ]);
 
-    // Get expenses by category
-    const expensesByCategory = await prisma.transaction.groupBy({
-      by: ['categoryId'],
-      where: {
-        userId,
-        type: 'expense',
-        occurredAt: { gte: threeMonthsAgo },
-      },
-      _sum: { amount: true },
-      _count: true,
-    });
-
-    // Get category names
+    // Get category names (depends on expensesByCategory results)
     const categoryIds = expensesByCategory.map(e => e.categoryId);
     const categories = await prisma.category.findMany({
       where: { id: { in: categoryIds } },

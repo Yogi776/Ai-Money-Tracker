@@ -144,7 +144,7 @@ describe('Assistant API', () => {
         .send({});
 
       // Query about spending (should only see user1's data)
-      const res1 = await request(app)
+      await request(app)
         .post(`/api/v1/assistant/conversations/${convRes.body.conversation.id}/message`)
         .set('Cookie', cookies)
         .send({ text: 'How much did I spend?' });

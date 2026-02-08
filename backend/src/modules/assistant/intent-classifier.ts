@@ -5,6 +5,49 @@
 
 import { AGENT_ROLES, AgentRole, getActiveAgents } from './agent-registry.js';
 
+// Simple in-memory LRU cache for intent classification (synchronous, no Redis overhead)
+const INTENT_CACHE_SIZE = 100;
+const INTENT_CACHE_TTL_MS = 3600000; // 1 hour
+
+interface CacheEntry<T> {
+  value: T;
+  timestamp: number;
+}
+
+class IntentCache<T> {
+  private cache = new Map<string, CacheEntry<T>>();
+  private maxSize: number;
+  private ttlMs: number;
+
+  constructor(maxSize: number = INTENT_CACHE_SIZE, ttlMs: number = INTENT_CACHE_TTL_MS) {
+    this.maxSize = maxSize;
+    this.ttlMs = ttlMs;
+  }
+
+  get(key: string): T | undefined {
+    const entry = this.cache.get(key);
+    if (!entry) return undefined;
+    
+    // Check TTL
+    if (Date.now() - entry.timestamp > this.ttlMs) {
+      this.cache.delete(key);
+      return undefined;
+    }
+    
+    return entry.value;
+  }
+
+  set(key: string, value: T): void {
+    // Evict oldest entries if at capacity
+    if (this.cache.size >= this.maxSize) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey) this.cache.delete(oldestKey);
+    }
+    
+    this.cache.set(key, { value, timestamp: Date.now() });
+  }
+}
+
 // =============================================================================
 // INTERFACES
 // =============================================================================
@@ -44,15 +87,24 @@ export interface ClassifiedIntent {
 
 export class IntentClassifier {
   private agents: AgentRole[];
+  private classificationCache: IntentCache<ClassifiedIntent>;
 
   constructor() {
     this.agents = getActiveAgents();
+    this.classificationCache = new IntentCache<ClassifiedIntent>();
   }
 
   /**
    * Main classification method - analyzes query and returns best matching agent
+   * Uses in-memory caching for repeated queries (1 hour TTL)
    */
   classify(query: string): ClassifiedIntent {
+    // Check cache first (O(1) lookup)
+    const cached = this.classificationCache.get(query);
+    if (cached) {
+      return cached;
+    }
+
     const normalizedQuery = this.normalizeQuery(query);
     const entities = this.extractEntities(query);
     const agentScores = this.calculateAllAgentScores(normalizedQuery);
@@ -65,7 +117,7 @@ export class IntentClassifier {
     const primaryAgent = agentScores[0];
     const alternatives = agentScores.slice(1).filter(a => a.score > 0);
 
-    return {
+    const result: ClassifiedIntent = {
       primaryAgent: primaryAgent?.agentId || 'general',
       primaryAgentName: primaryAgent?.agentName || 'General',
       confidence: primaryAgent?.confidence || 0,
@@ -76,6 +128,11 @@ export class IntentClassifier {
       rawQuery: query,
       normalizedQuery,
     };
+
+    // Cache the result
+    this.classificationCache.set(query, result);
+
+    return result;
   }
 
   /**
@@ -300,6 +357,16 @@ export class IntentClassifier {
     // Plan intent
     if (/(?:plan|optimize|budget|weekly|action|strategy)/.test(lowerQuery)) {
       intents.push('plan');
+    }
+
+    // Investment intent
+    if (/(?:invest|investment|sip|mutual fund|portfolio|allocation|equity|debt fund|gold etf|returns|nifty|index fund|wealth building|retirement corpus|where should i invest|grow my money)/.test(lowerQuery)) {
+      intents.push('investment');
+    }
+
+    // Subscription intent
+    if (/(?:subscription|subscriptions|recurring|emi|auto-debit|autodebit|monthly charge|bill payment|renewal|cancel.*subscription|my.*subscriptions|streaming service|membership fee|netflix|spotify|amazon prime|hotstar|youtube premium)/.test(lowerQuery)) {
+      intents.push('subscription');
     }
 
     // If no intent detected, mark as general

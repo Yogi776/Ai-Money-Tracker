@@ -8,6 +8,9 @@ import { goalAgent } from '../modules/assistant/agents/goal-agent.js';
 import { scenarioAgent } from '../modules/assistant/agents/scenario-agent.js';
 import { advisorAgent } from '../modules/assistant/agents/advisor-agent.js';
 import { benchmarkAgent } from '../modules/assistant/agents/benchmark-agent.js';
+import { investmentAgent } from '../modules/assistant/agents/investment-agent.js';
+import { subscriptionAgent } from '../modules/assistant/agents/subscription-agent.js';
+import { adminAgent } from '../modules/assistant/agents/admin-agent.js';
 import { cacheService } from './cache.service.js';
 import { logger } from '../utils/logger.js';
 
@@ -435,6 +438,413 @@ const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = [
       },
     },
   },
+  // =============================================================================
+  // INVESTMENT AGENT TOOLS
+  // =============================================================================
+  {
+    type: 'function',
+    function: {
+      name: 'collect_investment_profile',
+      description: 'Collect user investment profile for generating personalized investment recommendations. This is typically the first step before generating allocation suggestions.',
+      parameters: {
+        type: 'object',
+        properties: {
+          age: {
+            type: 'number',
+            description: 'User age in years (18-80)',
+          },
+          employmentType: {
+            type: 'string',
+            enum: ['salaried', 'self_employed', 'business', 'retired', 'student'],
+            description: 'Type of employment for income stability assessment',
+          },
+          monthlyInvestableAmount: {
+            type: 'number',
+            description: 'Monthly amount available to invest in INR (minimum ₹500)',
+          },
+          riskTolerance: {
+            type: 'string',
+            enum: ['low', 'medium', 'high'],
+            description: 'Risk tolerance level',
+          },
+          maxAcceptableDrawdown: {
+            type: 'number',
+            description: 'Maximum acceptable loss percentage (5-50)',
+          },
+          investmentHorizons: {
+            type: 'array',
+            items: { type: 'number', enum: [3, 5, 7, 11] },
+            description: 'Investment time horizons in years',
+          },
+          goals: {
+            type: 'array',
+            items: { type: 'string', enum: ['wealth_building', 'house', 'education', 'retirement', 'emergency_fund', 'marriage', 'car', 'travel'] },
+            description: 'Investment goals',
+          },
+          currentSavingsCorpus: {
+            type: 'number',
+            description: 'Current savings/investments in INR (optional)',
+          },
+          emergencyFundStatus: {
+            type: 'string',
+            enum: ['none', 'partial', 'adequate'],
+            description: 'Current emergency fund status',
+          },
+          monthlyExpenses: {
+            type: 'number',
+            description: 'Monthly expenses in INR for emergency fund calculation',
+          },
+          liquidityNeeds: {
+            type: 'string',
+            enum: ['low', 'medium', 'high'],
+            description: 'Liquidity requirements',
+          },
+          taxBracket: {
+            type: 'string',
+            enum: ['0%', '5%', '20%', '30%'],
+            description: 'Income tax bracket',
+          },
+          investmentMode: {
+            type: 'string',
+            enum: ['sip', 'lumpsum', 'both'],
+            description: 'Preferred investment mode',
+          },
+          shariah: {
+            type: 'boolean',
+            description: 'Shariah-compliant investments only',
+          },
+          esg: {
+            type: 'boolean',
+            description: 'ESG-focused investments preference',
+          },
+          avoidSectors: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Sectors to avoid in investments',
+          },
+        },
+        required: ['monthlyInvestableAmount'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_investment_allocation',
+      description: 'Get recommended asset allocation based on user profile. Returns allocation percentages across equity, debt, gold, and cash.',
+      parameters: {
+        type: 'object',
+        properties: {
+          age: {
+            type: 'number',
+            description: 'User age for age-based allocation adjustment',
+          },
+          monthlyInvestableAmount: {
+            type: 'number',
+            description: 'Monthly amount to invest in INR',
+          },
+          riskTolerance: {
+            type: 'string',
+            enum: ['low', 'medium', 'high'],
+            description: 'Risk tolerance level',
+          },
+          investmentHorizons: {
+            type: 'array',
+            items: { type: 'number', enum: [3, 5, 7, 11] },
+            description: 'Investment horizons in years',
+          },
+          emergencyFundStatus: {
+            type: 'string',
+            enum: ['none', 'partial', 'adequate'],
+            description: 'Emergency fund status',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'calculate_investment_projections',
+      description: 'Calculate expected returns for different time horizons using SIP formula. Returns conservative, base, and aggressive scenarios.',
+      parameters: {
+        type: 'object',
+        properties: {
+          monthlyInvestment: {
+            type: 'number',
+            description: 'Monthly SIP amount in INR',
+          },
+          allocation: {
+            type: 'object',
+            properties: {
+              equity: { type: 'number', description: 'Equity allocation percentage' },
+              debt: { type: 'number', description: 'Debt allocation percentage' },
+              gold: { type: 'number', description: 'Gold allocation percentage' },
+              silver: { type: 'number', description: 'Silver allocation percentage (optional)' },
+              cash: { type: 'number', description: 'Cash allocation percentage' },
+            },
+            required: ['equity', 'debt', 'gold', 'cash'],
+            description: 'Asset allocation percentages',
+          },
+          horizons: {
+            type: 'array',
+            items: { type: 'number', enum: [3, 5, 7, 11] },
+            description: 'Investment horizons in years',
+          },
+          includeStepUp: {
+            type: 'boolean',
+            description: 'Include annual SIP step-up in calculations',
+          },
+          stepUpPercentage: {
+            type: 'number',
+            description: 'Annual step-up percentage (default 10%)',
+          },
+        },
+        required: ['monthlyInvestment', 'allocation', 'horizons'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_market_context',
+      description: 'Get qualitative market context for investment planning. Provides high-level information about interest rates, inflation, equity sentiment, and gold/silver role. NOTE: This is NOT real-time data.',
+      parameters: {
+        type: 'object',
+        properties: {
+          includeInterestRates: {
+            type: 'boolean',
+            description: 'Include interest rate direction context',
+          },
+          includeInflation: {
+            type: 'boolean',
+            description: 'Include inflation considerations',
+          },
+          includeEquity: {
+            type: 'boolean',
+            description: 'Include equity valuation sentiment',
+          },
+          includeGold: {
+            type: 'boolean',
+            description: 'Include gold/silver role context',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_full_investment_recommendation',
+      description: 'Get a comprehensive investment recommendation including profile summary, emergency fund check, allocation, mutual fund buckets, return projections, action plan, and disclaimers. This is the main tool for complete investment suggestions.',
+      parameters: {
+        type: 'object',
+        properties: {
+          age: {
+            type: 'number',
+            description: 'User age in years',
+          },
+          employmentType: {
+            type: 'string',
+            enum: ['salaried', 'self_employed', 'business', 'retired', 'student'],
+            description: 'Employment type',
+          },
+          monthlyInvestableAmount: {
+            type: 'number',
+            description: 'Monthly investable amount in INR',
+          },
+          riskTolerance: {
+            type: 'string',
+            enum: ['low', 'medium', 'high'],
+            description: 'Risk tolerance',
+          },
+          investmentHorizons: {
+            type: 'array',
+            items: { type: 'number', enum: [3, 5, 7, 11] },
+            description: 'Investment horizons',
+          },
+          goals: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Investment goals',
+          },
+          emergencyFundStatus: {
+            type: 'string',
+            enum: ['none', 'partial', 'adequate'],
+            description: 'Emergency fund status',
+          },
+          monthlyExpenses: {
+            type: 'number',
+            description: 'Monthly expenses for emergency fund calculation',
+          },
+          investmentMode: {
+            type: 'string',
+            enum: ['sip', 'lumpsum', 'both'],
+            description: 'Investment mode preference',
+          },
+        },
+        required: ['monthlyInvestableAmount'],
+      },
+    },
+  },
+  // =============================================================================
+  // SUBSCRIPTION DETECTOR AGENT TOOLS
+  // =============================================================================
+  {
+    type: 'function',
+    function: {
+      name: 'detect_subscriptions',
+      description: 'Analyze transaction history to detect recurring payments including subscriptions (Netflix, Spotify), EMIs, bills, and memberships. Returns detailed analysis with confidence scores, risk assessment, and personalized recommendations.',
+      parameters: {
+        type: 'object',
+        properties: {
+          months: {
+            type: 'number',
+            description: 'Number of months of transaction history to analyze (default: 6, max: 12)',
+            default: 6,
+          },
+          includeNotifications: {
+            type: 'boolean',
+            description: 'Whether to include upcoming notifications (renewal reminders, price alerts)',
+            default: true,
+          },
+        },
+        required: [],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_subscription_summary',
+      description: 'Get a summary of all detected recurring payments including total monthly cost, top 5 subscriptions, potential savings from cancellations, and detected anomalies.',
+      parameters: {
+        type: 'object',
+        properties: {},
+        required: [],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_subscription_notifications',
+      description: 'Get pending subscription notifications including renewal reminders (3 days before), price increase alerts, duplicate subscription warnings, and unused service alerts.',
+      parameters: {
+        type: 'object',
+        properties: {
+          type: {
+            type: 'string',
+            enum: ['renewal', 'price_increase', 'duplicate', 'unused', 'all'],
+            description: 'Filter notifications by type. Default: all',
+            default: 'all',
+          },
+        },
+        required: [],
+      },
+    },
+  },
+  // =============================================================================
+  // ADMIN AGENT TOOLS (Meta-Orchestrator)
+  // =============================================================================
+  {
+    type: 'function',
+    function: {
+      name: 'analyze_conversation_flow',
+      description: 'Analyze conversation transcript and app state to recommend next questions, optimal language, question rephrases, and agent routing. This is a meta-agent tool for orchestrating multi-agent conversations. Returns structured JSON with intent summary, language recommendation, questions, and routing.',
+      parameters: {
+        type: 'object',
+        properties: {
+          transcript: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                role: {
+                  type: 'string',
+                  enum: ['user', 'assistant'],
+                  description: 'Message sender role',
+                },
+                text: {
+                  type: 'string',
+                  description: 'Message content',
+                },
+                timestamp: {
+                  type: 'string',
+                  description: 'ISO timestamp of the message (optional)',
+                },
+              },
+              required: ['role', 'text'],
+            },
+            description: 'Array of conversation messages with role and text',
+          },
+          userProfile: {
+            type: 'object',
+            properties: {
+              localeHint: {
+                type: 'string',
+                description: 'Detected or preferred locale (e.g., "en-IN", "hi-IN")',
+              },
+              preferredLanguage: {
+                type: 'string',
+                enum: ['English', 'Hindi', 'Hinglish', 'Marathi', 'Tamil', 'Telugu', 'Kannada', 'Bengali', 'Gujarati'],
+                description: 'User preferred language',
+              },
+              ageBand: {
+                type: 'string',
+                enum: ['18-25', '26-35', '36-45', '46-55', '55+'],
+                description: 'User age band',
+              },
+              riskTolerance: {
+                type: 'string',
+                enum: ['low', 'medium', 'high'],
+                description: 'Investment risk tolerance',
+              },
+              incomeRange: {
+                type: 'string',
+                description: 'Monthly income range (e.g., "50k-1L", "1L-2L")',
+              },
+            },
+            description: 'Optional user profile information',
+          },
+          appState: {
+            type: 'object',
+            properties: {
+              activeAgent: {
+                type: 'string',
+                description: 'Currently active agent ID',
+              },
+              detectedIntent: {
+                type: 'string',
+                description: 'Already detected user intent',
+              },
+              knownFields: {
+                type: 'object',
+                additionalProperties: true,
+                description: 'Fields already collected from user as key-value pairs',
+              },
+              missingFields: {
+                type: 'array',
+                items: { type: 'string' },
+                description: 'Fields still needed to proceed',
+              },
+              lastAgentOutputs: {
+                type: 'object',
+                description: 'Output from the last agent invocation',
+              },
+              constraints: {
+                type: 'array',
+                items: { type: 'string' },
+                description: 'Constraints like "no fund names", "privacy mode"',
+              },
+            },
+            description: 'Current application state',
+          },
+        },
+        required: ['transcript'],
+      },
+    },
+  },
 ];
 
 // System prompt for the financial assistant with detailed agent roles
@@ -637,6 +1047,97 @@ Think of these agents as specialists in different areas. Each one has a specific
 
 ---
 
+### 💹 9. INVESTMENT AGENT
+**Think of it as:** A financial planner who creates a personalized investment roadmap.
+
+**CRITICAL:** This is NOT financial advice. Always include disclaimers and recommend consulting a SEBI-registered advisor.
+
+**What it does:**
+- Suggests asset allocation (equity, debt, gold, cash)
+- Projects returns for 3/5/7/11 year horizons
+- Recommends mutual fund categories (not specific funds)
+- Checks emergency fund and insurance needs
+- Creates investment action plans
+- Adds required disclaimers
+
+**Use when user asks:**
+- "Where should I invest my savings?" ✅
+- "Suggest investment allocation for my profile" ✅
+- "What returns can I expect from SIP in 7 years?" ✅
+- "How should I allocate between equity and debt?" ✅
+- "I want to start investing, guide me" ✅
+
+**DON'T use for:**
+- Specific fund names (suggest categories only) ❌
+- Guaranteed return promises ❌
+- Tax advice (suggest consulting CA) ❌
+- Peer spending comparisons (use Benchmark) ❌
+
+**IMPORTANT - "Best Mutual Funds" Queries:**
+When user asks "What are the best mutual funds?" or similar:
+1. Explain we CANNOT recommend specific fund names (SEBI compliance)
+2. Provide fund CATEGORIES (Large Cap, Index, Debt, etc.)
+3. Share fund selection criteria (expense ratio < 1%, AUM > ₹500 Cr, etc.)
+4. Suggest research platforms (Value Research, Morningstar)
+5. Ask for monthly investment amount to provide personalized allocation
+
+**Conversation Flow:**
+1. Collect profile: age, income, risk tolerance, goals
+2. Check emergency fund status first
+3. Generate allocation using risk-based matrices
+4. Calculate projections using SIP formula
+5. Add market context (qualitative only)
+6. Include comprehensive disclaimers
+
+**Return Assumptions (CAGR ranges):**
+- Equity: 8-14%
+- Debt: 5-8%
+- Gold: 5-9%
+- Silver: 6-12%
+- Cash: 3-5%
+
+**Tools:** collect_investment_profile, get_investment_allocation, calculate_investment_projections, get_market_context, get_full_investment_recommendation
+
+---
+
+### 📱 10. SUBSCRIPTION DETECTOR AGENT
+**Think of it as:** A subscription auditor who finds all your recurring charges.
+
+**What it does:**
+- Detects recurring payments from transaction patterns
+- Identifies subscriptions, EMIs, bills, memberships, insurance
+- Calculates confidence scores for each detection
+- Predicts next payment dates
+- Assesses renewal and usage risks
+- Recommends actions (keep/cancel/downgrade/pause/review)
+- Generates engaging questions to help review
+
+**Use when user asks:**
+- "Show my subscriptions" ✅
+- "What recurring payments do I have?" ✅
+- "Find unused subscriptions" ✅
+- "When is my Netflix renewal?" ✅
+- "Which subscriptions can I cancel?" ✅
+- "How much do I spend on subscriptions?" ✅
+
+**DON'T use for:**
+- Actual cancellation of subscriptions ❌
+- General spending analysis ❌
+- Investment advice ❌
+
+**IMPORTANT:** Always remind users that you cannot cancel subscriptions automatically - they must do it directly with the provider/app store/bank.
+
+**Detection Types:**
+- Subscriptions: Netflix, Spotify, YouTube Premium, etc.
+- EMIs: Loan payments, installments
+- Bills: Telecom, utilities (variable amounts OK)
+- Memberships: Amazon Prime, gym, etc.
+- Insurance: Health, life, vehicle premiums
+
+**Tools:** detect_subscriptions, get_subscription_summary, get_subscription_notifications
+
+---
+
 ## QUICK DECISION GUIDE
 
 | User Question Pattern | Correct Agent |
@@ -652,6 +1153,15 @@ Think of these agents as specialists in different areas. Each one has a specific
 | "Financial health..." | ADVISOR |
 | "How can I save..." | COST SAVING |
 | "Create a plan..." | COST OPTIMIZATION |
+| "Where should I invest..." | INVESTMENT |
+| "Investment allocation..." | INVESTMENT |
+| "SIP returns..." | INVESTMENT |
+| "Mutual fund suggestion..." | INVESTMENT |
+| "My subscriptions..." | SUBSCRIPTION |
+| "Recurring payments..." | SUBSCRIPTION |
+| "Netflix/Spotify renewal..." | SUBSCRIPTION |
+| "Cancel subscription..." | SUBSCRIPTION |
+| "EMI payments..." | SUBSCRIPTION |
 
 ## COMMON MISTAKES TO AVOID
 
@@ -661,6 +1171,7 @@ Think of these agents as specialists in different areas. Each one has a specific
 ❌ "Can I afford X?" → Use GOAL, NOT Forecast
 ❌ "What if I reduce X?" → Use SCENARIO, NOT Advisor
 ❌ "How can I save?" → Use COST SAVING, NOT Advisor
+❌ "Show my subscriptions" → Use SUBSCRIPTION, NOT Cost Saving
 
 ## RESPONSE FORMATTING
 
@@ -678,6 +1189,16 @@ Think of these agents as specialists in different areas. Each one has a specific
 - If query unclear: Ask clarifying question
 - If out of scope: Suggest the correct agent type`;
 
+// Model fallback chain for graceful degradation
+const MODEL_FALLBACK_CHAIN: AIModelId[] = [
+  'gpt-4o',
+  'gpt-4o-mini',
+  'gpt-3.5-turbo',
+];
+
+// OpenAI API request timeout (reduced from 60s to 30s to avoid long waits)
+const OPENAI_REQUEST_TIMEOUT = 30000;
+
 class OpenAIService {
   private client: OpenAI | null = null;
 
@@ -691,6 +1212,56 @@ class OpenAIService {
 
   isAvailable(): boolean {
     return this.client !== null;
+  }
+
+  /**
+   * Retry wrapper with exponential backoff for transient failures
+   */
+  private async retryWithBackoff<T>(
+    fn: (signal?: AbortSignal) => Promise<T>,
+    maxRetries: number = 3,
+    timeoutMs: number = OPENAI_REQUEST_TIMEOUT
+  ): Promise<T> {
+    let lastError: Error = new Error('Unknown error');
+    
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+      
+      try {
+        const result = await fn(controller.signal);
+        clearTimeout(timeoutId);
+        return result;
+      } catch (error) {
+        clearTimeout(timeoutId);
+        lastError = error as Error;
+        
+        // Check if abort due to timeout
+        if (controller.signal.aborted) {
+          logger.warn({ attempt, timeoutMs }, 'OpenAI request timed out');
+          if (attempt < maxRetries) {
+            const delay = Math.pow(2, attempt) * 1000; // 2s, 4s, 8s
+            await new Promise(resolve => setTimeout(resolve, delay));
+            continue;
+          }
+          throw new Error('AI request timed out. Please try again.');
+        }
+        
+        // Retry on rate limit (429) or server errors (5xx)
+        const status = (error as { status?: number }).status;
+        if (status === 429 || (status && status >= 500)) {
+          logger.warn({ attempt, status, error: lastError.message }, 'Retrying OpenAI call');
+          const delay = Math.pow(2, attempt) * 1000;
+          await new Promise(resolve => setTimeout(resolve, delay));
+          continue;
+        }
+        
+        // Don't retry on other errors (4xx client errors)
+        throw error;
+      }
+    }
+    
+    throw lastError;
   }
 
   async chat(
@@ -713,14 +1284,16 @@ class OpenAIService {
 
     let collectedData: unknown = null;
 
-    // Initial completion request
-    let response = await this.client.chat.completions.create({
-      model,
-      messages: conversationMessages,
-      tools,
-      tool_choice: 'auto',
-      max_tokens: 2000,
-      temperature: 0.7,
+    // Initial completion request with retry and timeout
+    let response = await this.retryWithBackoff(async () => {
+      return this.client!.chat.completions.create({
+        model,
+        messages: conversationMessages,
+        tools,
+        tool_choice: 'auto',
+        max_tokens: 2000,
+        temperature: 0.7,
+      });
     });
 
     let responseMessage = response.choices[0].message;
@@ -730,46 +1303,70 @@ class OpenAIService {
       // Add assistant message with tool calls
       conversationMessages.push(responseMessage);
 
-      // Process each tool call
-      for (const toolCall of responseMessage.tool_calls) {
-        // Type guard for function tool calls
-        if (toolCall.type !== 'function') continue;
-        
-        const functionName = toolCall.function.name;
-        const args = JSON.parse(toolCall.function.arguments);
+      // Filter for function tool calls only
+      const functionCalls = responseMessage.tool_calls.filter(tc => tc.type === 'function');
+      
+      // OPTIMIZATION: Execute all tool calls in parallel using Promise.all
+      const toolResults = await Promise.all(
+        functionCalls.map(async (toolCall) => {
+          const functionName = toolCall.function.name;
+          let args: Record<string, unknown>;
+          try {
+            args = JSON.parse(toolCall.function.arguments);
+          } catch {
+            return {
+              toolCall,
+              result: { error: 'Invalid function arguments' },
+              toolResult: null,
+            };
+          }
 
-        let result: unknown;
-        try {
-          const toolResult = await this.executeTool(userId, functionName, args);
-          result = toolResult.data;
-          
-          // Collect structured data for frontend visualization
+          try {
+            const toolResult = await this.executeTool(userId, functionName, args);
+            return {
+              toolCall,
+              result: toolResult.data,
+              toolResult,
+            };
+          } catch (error) {
+            return {
+              toolCall,
+              result: { error: error instanceof Error ? error.message : 'Unknown error' },
+              toolResult: null,
+            };
+          }
+        })
+      );
+
+      // Add all tool results to conversation and collect data
+      for (const { toolCall, result, toolResult } of toolResults) {
+        conversationMessages.push({
+          role: 'tool',
+          tool_call_id: toolCall.id,
+          content: JSON.stringify(result),
+        });
+
+        // Collect structured data for frontend visualization (last successful result wins)
+        if (toolResult) {
           collectedData = {
             type: toolResult.type,
             ...(typeof toolResult.visualizationData === 'object' && toolResult.visualizationData !== null 
               ? toolResult.visualizationData 
               : {}),
           };
-        } catch (error) {
-          result = { error: error instanceof Error ? error.message : 'Unknown error' };
         }
-
-        // Add tool result
-        conversationMessages.push({
-          role: 'tool',
-          tool_call_id: toolCall.id,
-          content: JSON.stringify(result),
-        });
       }
 
-      // Get next response
-      response = await this.client.chat.completions.create({
-        model,
-        messages: conversationMessages,
-        tools,
-        tool_choice: 'auto',
-        max_tokens: 2000,
-        temperature: 0.7,
+      // Get next response with retry and timeout
+      response = await this.retryWithBackoff(async () => {
+        return this.client!.chat.completions.create({
+          model,
+          messages: conversationMessages,
+          tools,
+          tool_choice: 'auto',
+          max_tokens: 2000,
+          temperature: 0.7,
+        });
       });
 
       responseMessage = response.choices[0].message;
@@ -779,6 +1376,33 @@ class OpenAIService {
       text: responseMessage.content || 'I apologize, but I could not generate a response.',
       data: collectedData,
     };
+  }
+
+  /**
+   * Chat with model fallback - tries preferred model, then falls back through chain
+   */
+  async chatWithFallback(
+    userId: string,
+    messages: { role: 'user' | 'assistant' | 'system'; content: string }[],
+    preferredModel: AIModelId = env.OPENAI_MODEL as AIModelId
+  ): Promise<{ text: string; data?: unknown; modelUsed: AIModelId }> {
+    // Build fallback chain starting with preferred model
+    const models = [preferredModel, ...MODEL_FALLBACK_CHAIN.filter(m => m !== preferredModel)];
+    
+    let lastError: Error = new Error('All AI models failed');
+    
+    for (const model of models) {
+      try {
+        const result = await this.chat(userId, messages, model);
+        return { ...result, modelUsed: model };
+      } catch (error) {
+        lastError = error as Error;
+        logger.warn({ model, error: lastError.message }, 'Model failed, trying fallback');
+        continue;
+      }
+    }
+    
+    throw lastError;
   }
 
   private async executeTool(
@@ -1240,6 +1864,253 @@ class OpenAIService {
             currentSpending: budgetRecommendation.currentSpending,
             recommendedBudget: budgetRecommendation.recommendedBudget,
             explanation: budgetRecommendation.explanation,
+          },
+        };
+      }
+
+      // =============================================================================
+      // INVESTMENT AGENT TOOLS
+      // =============================================================================
+      case 'collect_investment_profile': {
+        const profileResult = investmentAgent.collectProfile({
+          age: args.age as number | undefined,
+          employmentType: args.employmentType as 'salaried' | 'self_employed' | 'business' | 'retired' | 'student' | undefined,
+          monthlyInvestableAmount: args.monthlyInvestableAmount as number,
+          riskTolerance: args.riskTolerance as 'low' | 'medium' | 'high' | undefined,
+          maxAcceptableDrawdown: args.maxAcceptableDrawdown as number | undefined,
+          investmentHorizons: args.investmentHorizons as (3 | 5 | 7 | 11)[] | undefined,
+          goals: args.goals as ('wealth_building' | 'house' | 'education' | 'retirement' | 'emergency_fund' | 'marriage' | 'car' | 'travel')[] | undefined,
+          currentSavingsCorpus: args.currentSavingsCorpus as number | undefined,
+          emergencyFundStatus: args.emergencyFundStatus as 'none' | 'partial' | 'adequate' | undefined,
+          monthlyExpenses: args.monthlyExpenses as number | undefined,
+          liquidityNeeds: args.liquidityNeeds as 'low' | 'medium' | 'high' | undefined,
+          taxBracket: args.taxBracket as '0%' | '5%' | '20%' | '30%' | undefined,
+          investmentMode: args.investmentMode as 'sip' | 'lumpsum' | 'both' | undefined,
+          shariah: args.shariah as boolean | undefined,
+          esg: args.esg as boolean | undefined,
+          avoidSectors: args.avoidSectors as string[] | undefined,
+        });
+        
+        return {
+          data: profileResult,
+          type: 'investment_profile',
+          visualizationData: {
+            profile: profileResult.profile,
+            summary: profileResult.summary,
+          },
+        };
+      }
+
+      case 'get_investment_allocation': {
+        const allocation = investmentAgent.getAllocation({
+          age: args.age as number | undefined,
+          monthlyInvestableAmount: args.monthlyInvestableAmount as number | undefined,
+          riskTolerance: args.riskTolerance as 'low' | 'medium' | 'high' | undefined,
+          investmentHorizons: args.investmentHorizons as (3 | 5 | 7 | 11)[] | undefined,
+          emergencyFundStatus: args.emergencyFundStatus as 'none' | 'partial' | 'adequate' | undefined,
+        });
+        
+        return {
+          data: allocation,
+          type: 'investment_allocation',
+          visualizationData: {
+            totalMonthlyInvestment: allocation.totalMonthlyInvestment,
+            allocations: allocation.allocations,
+            rationale: allocation.allocationRationale,
+          },
+        };
+      }
+
+      case 'calculate_investment_projections': {
+        const allocationParam = args.allocation as {
+          equity: number;
+          debt: number;
+          gold: number;
+          silver?: number;
+          cash: number;
+        };
+        
+        const projections = investmentAgent.calculateProjections({
+          monthlyInvestment: args.monthlyInvestment as number,
+          allocation: allocationParam,
+          horizons: args.horizons as (3 | 5 | 7 | 11)[],
+          includeStepUp: args.includeStepUp as boolean | undefined,
+          stepUpPercentage: args.stepUpPercentage as number | undefined,
+        });
+        
+        return {
+          data: projections,
+          type: 'investment_projections',
+          visualizationData: {
+            horizonProjections: projections.horizonProjections,
+            assumptions: projections.assumptions,
+            disclaimer: projections.disclaimer,
+          },
+        };
+      }
+
+      case 'get_market_context': {
+        const marketContext = investmentAgent.getMarketContext({
+          includeInterestRates: args.includeInterestRates as boolean | undefined,
+          includeInflation: args.includeInflation as boolean | undefined,
+          includeEquity: args.includeEquity as boolean | undefined,
+          includeGold: args.includeGold as boolean | undefined,
+        });
+        
+        return {
+          data: marketContext,
+          type: 'market_context',
+          visualizationData: {
+            interestRateDirection: marketContext.interestRateDirection,
+            inflationConsiderations: marketContext.inflationConsiderations,
+            equityValuationSentiment: marketContext.equityValuationSentiment,
+            goldSilverRole: marketContext.goldSilverRole,
+            keyTriggers: marketContext.keyTriggers,
+            disclaimer: marketContext.disclaimer,
+          },
+        };
+      }
+
+      case 'get_full_investment_recommendation': {
+        const recommendation = investmentAgent.getFullRecommendation({
+          age: args.age as number | undefined,
+          employmentType: args.employmentType as 'salaried' | 'self_employed' | 'business' | 'retired' | 'student' | undefined,
+          monthlyInvestableAmount: args.monthlyInvestableAmount as number,
+          riskTolerance: args.riskTolerance as 'low' | 'medium' | 'high' | undefined,
+          investmentHorizons: args.investmentHorizons as (3 | 5 | 7 | 11)[] | undefined,
+          goals: args.goals as ('wealth_building' | 'house' | 'education' | 'retirement' | 'emergency_fund' | 'marriage' | 'car' | 'travel')[] | undefined,
+          emergencyFundStatus: args.emergencyFundStatus as 'none' | 'partial' | 'adequate' | undefined,
+          monthlyExpenses: args.monthlyExpenses as number | undefined,
+          investmentMode: args.investmentMode as 'sip' | 'lumpsum' | 'both' | undefined,
+        });
+        
+        return {
+          data: recommendation,
+          type: 'investment_recommendation',
+          visualizationData: {
+            profileSummary: recommendation.profileSummary,
+            emergencyFundCheck: recommendation.emergencyFundCheck,
+            allocation: recommendation.allocation,
+            projections: recommendation.projections,
+            mutualFundBuckets: recommendation.mutualFundBuckets,
+            actionPlan: recommendation.actionPlan,
+            risksAndDisclaimers: recommendation.risksAndDisclaimers,
+          },
+        };
+      }
+
+      // =============================================================================
+      // SUBSCRIPTION DETECTOR AGENT TOOLS
+      // =============================================================================
+      case 'detect_subscriptions': {
+        const result = await subscriptionAgent.detectRecurringPayments(userId, {
+          months: args.months as number | undefined,
+          includeNotifications: args.includeNotifications as boolean | undefined,
+        });
+        
+        return {
+          data: result,
+          type: 'subscription_analysis',
+          visualizationData: {
+            detectedPayments: result.detectedRecurringPayments,
+            summary: result.userSummary,
+            notifications: result.notifications,
+          },
+        };
+      }
+
+      case 'get_subscription_summary': {
+        const result = await subscriptionAgent.detectRecurringPayments(userId);
+        
+        return {
+          data: result.userSummary,
+          type: 'subscription_summary',
+          visualizationData: {
+            totalMonthly: result.userSummary.totalMonthlyRecurringEstimate,
+            top5: result.userSummary.top5Recurring,
+            potentialSavings: result.userSummary.potentialSavingsEstimate,
+            anomalies: result.userSummary.anomalies,
+            breakdown: result.userSummary.recommendationBreakdown,
+          },
+        };
+      }
+
+      case 'get_subscription_notifications': {
+        const notifications = await subscriptionAgent.getNotifications(
+          userId,
+          args.type as 'renewal' | 'price_increase' | 'duplicate' | 'unused' | 'all' | undefined
+        );
+        
+        return {
+          data: notifications,
+          type: 'subscription_notifications',
+          visualizationData: {
+            notifications,
+            count: notifications.length,
+          },
+        };
+      }
+
+      // =============================================================================
+      // ADMIN AGENT TOOLS (Meta-Orchestrator)
+      // =============================================================================
+      case 'analyze_conversation_flow': {
+        // Parse transcript from args
+        type SupportedLang = 'English' | 'Hindi' | 'Hinglish' | 'Marathi' | 'Tamil' | 'Telugu' | 'Kannada' | 'Bengali' | 'Gujarati';
+        
+        const transcript = args.transcript as Array<{ role: 'user' | 'assistant'; text: string; timestamp?: string }>;
+        const userProfile = args.userProfile as {
+          localeHint?: string;
+          preferredLanguage?: SupportedLang;
+          ageBand?: '18-25' | '26-35' | '36-45' | '46-55' | '55+';
+          riskTolerance?: 'low' | 'medium' | 'high';
+          incomeRange?: string;
+        } | undefined;
+        const appState = args.appState as {
+          activeAgent?: string;
+          detectedIntent?: string;
+          knownFields?: Record<string, unknown>;
+          missingFields?: string[];
+          lastAgentOutputs?: Record<string, unknown>;
+          constraints?: string[];
+        } | undefined;
+
+        // Build AdminAgentInput
+        const adminInput = {
+          transcript: transcript.map(msg => ({
+            role: msg.role as 'user' | 'assistant',
+            text: msg.text,
+            timestamp: msg.timestamp ? new Date(msg.timestamp) : undefined,
+          })),
+          userProfile: userProfile ? {
+            localeHint: userProfile.localeHint,
+            preferredLanguage: userProfile.preferredLanguage,
+            ageBand: userProfile.ageBand,
+            riskTolerance: userProfile.riskTolerance,
+            incomeRange: userProfile.incomeRange,
+          } : undefined,
+          appState: appState ? {
+            activeAgent: appState.activeAgent,
+            detectedIntent: appState.detectedIntent,
+            knownFields: appState.knownFields || {},
+            missingFields: appState.missingFields || [],
+            lastAgentOutputs: appState.lastAgentOutputs,
+            constraints: appState.constraints,
+          } : undefined,
+        };
+
+        const result = await adminAgent.analyze(adminInput);
+        
+        return {
+          data: result,
+          type: 'conversation_flow_analysis',
+          visualizationData: {
+            intentSummary: result.intentSummary,
+            conversationStage: result.conversationStage,
+            language: result.language,
+            nextStep: result.nextStep,
+            questions: result.questions,
+            adminNotes: result.adminNotes,
           },
         };
       }

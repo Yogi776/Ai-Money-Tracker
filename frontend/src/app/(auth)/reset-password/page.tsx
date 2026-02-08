@@ -7,8 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4001';
+import { api } from '@/lib/api';
 
 interface FormErrors {
   newPassword?: string;
@@ -39,12 +38,10 @@ function ResetPasswordContent() {
       }
 
       try {
-        const response = await fetch(`${API_URL}/api/v1/auth/verify-reset-token/${token}`);
-        const data = await response.json();
-
+        const data = await api.verifyResetToken(token);
         if (data.valid) {
           setTokenValid(true);
-          setEmail(data.email || null);
+          setEmail((data as any).email || null);
         }
       } catch {
         // Token invalid or error
@@ -92,18 +89,7 @@ function ResetPasswordContent() {
     setLoading(true);
 
     try {
-      const response = await fetch(`${API_URL}/api/v1/auth/reset-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, newPassword }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error?.message || 'Failed to reset password');
-      }
-
+      await api.resetPassword(token!, newPassword);
       setSuccess(true);
     } catch (err: unknown) {
       const error = err as { message?: string };

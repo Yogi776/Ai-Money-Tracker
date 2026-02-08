@@ -16,3 +16,32 @@ export { goalAgent } from './goal-agent.js';
 export { scenarioAgent } from './scenario-agent.js';
 export { advisorAgent } from './advisor-agent.js';
 export { benchmarkAgent } from './benchmark-agent.js';
+export { investmentAgent, InvestmentAgent } from './investment-agent.js';
+export * from './investment-agent.schema.js';
+export * from './investment-agent.constants.js';
+export { subscriptionAgent, SubscriptionAgent } from './subscription-agent.js';
+export * from './subscription-agent.schema.js';
+// Export subscription constants with prefix to avoid conflicts
+export {
+  CADENCE_RANGES,
+  AMOUNT_VARIANCE,
+  MIN_OCCURRENCES,
+  CONFIDENCE_WEIGHTS,
+  CONFIDENCE_THRESHOLDS,
+  KNOWN_SERVICES,
+  NOTIFICATION_CONFIG,
+  formatAmount,
+} from './subscription-agent.constants.js';
+export { adminAgent, AdminAgent } from './admin-agent.js';
+export * from './admin-agent.schema.js';
+// Export admin constants with prefix to avoid conflicts
+export {
+  LANGUAGE_SCRIPT_PATTERNS,
+  HINGLISH_KEYWORDS,
+  STAGE_INDICATORS,
+  INDIAN_TERMS,
+  QUESTION_RULES,
+  AGENT_ROUTING_PRIORITY,
+  FALLBACK_AGENTS,
+  enforceWordLimit,
+} from './admin-agent.constants.js';

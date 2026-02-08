@@ -257,19 +257,21 @@ export const gamificationService = {
   },
 
   // Check and award badges
+  // OPTIMIZED: Parallelize all queries using Promise.all
   async checkAndAwardBadges(userId: string) {
-    const streak = await this.getUserStreak(userId);
-    const badges = await prisma.badge.findMany();
-    const userBadges = await prisma.userBadge.findMany({
-      where: { userId },
-      select: { badgeId: true },
-    });
+    // Run all queries in parallel for better performance
+    const [streak, badges, userBadges, budgetCount] = await Promise.all([
+      this.getUserStreak(userId),
+      prisma.badge.findMany(),
+      prisma.userBadge.findMany({
+        where: { userId },
+        select: { badgeId: true },
+      }),
+      prisma.categoryBudget.count({
+        where: { userId },
+      }),
+    ]);
     const earnedBadgeIds = new Set(userBadges.map((ub) => ub.badgeId));
-
-    // Count user's budgets
-    const budgetCount = await prisma.categoryBudget.count({
-      where: { userId },
-    });
 
     const newBadges: string[] = [];
 
@@ -324,10 +326,13 @@ export const gamificationService = {
   },
 
   // Get gamification stats for dashboard
+  // OPTIMIZED: Parallelize all queries using Promise.all
   async getStats(userId: string) {
-    const streak = await this.getUserStreak(userId);
-    const userBadges = await this.getUserBadges(userId);
-    const allBadges = await this.getAllBadges();
+    const [streak, userBadges, allBadges] = await Promise.all([
+      this.getUserStreak(userId),
+      this.getUserBadges(userId),
+      this.getAllBadges(),
+    ]);
 
     return {
       streak,
@@ -338,12 +343,13 @@ export const gamificationService = {
   },
 
   // Get full streak status with expiry warning and milestones
+  // OPTIMIZED: Parallelize freeze/restore checks (saves ~200ms)
   async getStreakStatus(userId: string) {
-    // Check and reset weekly freeze if needed
-    await this.checkAndResetWeeklyFreeze(userId);
-    
-    // Check and reset monthly restores if needed
-    await this.checkAndResetMonthlyRestores(userId);
+    // Check and reset weekly freeze + monthly restores in parallel
+    await Promise.all([
+      this.checkAndResetWeeklyFreeze(userId),
+      this.checkAndResetMonthlyRestores(userId),
+    ]);
     
     // Get streak data after potential resets
     const updatedStreak = await this.getUserStreak(userId);
