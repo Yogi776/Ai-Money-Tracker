@@ -7,9 +7,8 @@ import { requireTier } from '../../middleware/featureGate.js';
 const router = Router();
 
 router.use(authenticate);
-router.use(requireTier('premium')); // Family mode requires premium
 
-// Get user's household
+// Get user's household — available to all tiers (shows upgrade prompt on frontend)
 router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = requireAuth(req);
@@ -20,8 +19,9 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   }
 });
 
+// All write operations require premium tier
 // Create a household
-router.post('/', async (req: Request, res: Response, next: NextFunction) => {
+router.post('/', requireTier('premium'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = requireAuth(req);
     const household = await householdService.create(userId, req.body);
@@ -32,7 +32,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
 });
 
 // Invite a member
-router.post('/:householdId/invite', async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:householdId/invite', requireTier('premium'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = requireAuth(req);
     const invite = await householdService.invite(userId, String(req.params.householdId), req.body);
@@ -43,7 +43,7 @@ router.post('/:householdId/invite', async (req: Request, res: Response, next: Ne
 });
 
 // Accept an invitation
-router.post('/accept-invite', async (req: Request, res: Response, next: NextFunction) => {
+router.post('/accept-invite', requireTier('premium'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = requireAuth(req);
     const household = await householdService.acceptInvite(userId, req.body.token);
@@ -54,7 +54,7 @@ router.post('/accept-invite', async (req: Request, res: Response, next: NextFunc
 });
 
 // Remove a member
-router.delete('/:householdId/members/:memberId', async (req: Request, res: Response, next: NextFunction) => {
+router.delete('/:householdId/members/:memberId', requireTier('premium'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = requireAuth(req);
     await householdService.removeMember(userId, String(req.params.householdId), String(req.params.memberId));
@@ -65,7 +65,7 @@ router.delete('/:householdId/members/:memberId', async (req: Request, res: Respo
 });
 
 // Create shared budget
-router.post('/:householdId/budgets', async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:householdId/budgets', requireTier('premium'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = requireAuth(req);
     const budget = await householdService.createSharedBudget(userId, String(req.params.householdId), req.body);
@@ -76,7 +76,7 @@ router.post('/:householdId/budgets', async (req: Request, res: Response, next: N
 });
 
 // Create shared goal
-router.post('/:householdId/goals', async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:householdId/goals', requireTier('premium'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = requireAuth(req);
     const goal = await householdService.createSharedGoal(userId, String(req.params.householdId), req.body);
@@ -87,7 +87,7 @@ router.post('/:householdId/goals', async (req: Request, res: Response, next: Nex
 });
 
 // Contribute to shared goal
-router.post('/:householdId/goals/:goalId/contribute', async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:householdId/goals/:goalId/contribute', requireTier('premium'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = requireAuth(req);
     const goal = await householdService.contributeToGoal(userId, String(req.params.householdId), String(req.params.goalId), req.body.amount);
