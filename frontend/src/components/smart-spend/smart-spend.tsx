@@ -36,7 +36,7 @@ export function SmartSpend() {
     },
   ]);
   const [conversationState, setConversationState] = useState<string>('IDLE');
-  const [categoryPrefill, setCategoryPrefill] = useState<string | undefined>();
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
 
   // ─── Mutations ──────────────────────────────────────────────
 
@@ -94,7 +94,7 @@ export function SmartSpend() {
   const handleSend = useCallback(
     (message: string) => {
       setMessages((prev) => [...prev, { role: 'user', text: message }]);
-      setCategoryPrefill(undefined);
+      setSelectedCategories([]);
       sendMutation.mutate(message);
     },
     [sendMutation]
@@ -111,8 +111,16 @@ export function SmartSpend() {
   const handleEdit = useCallback(() => handleSend('edit'), [handleSend]);
   const handleCancel = useCallback(() => handleSend('cancel'), [handleSend]);
 
-  const handleCategorySelect = useCallback((category: string) => {
-    setCategoryPrefill(category);
+  const handleCategoryToggle = useCallback((category: string) => {
+    setSelectedCategories((prev) =>
+      prev.includes(category)
+        ? prev.filter((c) => c !== category)
+        : [...prev, category]
+    );
+  }, []);
+
+  const handleClearCategories = useCallback(() => {
+    setSelectedCategories([]);
   }, []);
 
   // ─── Render ────────────────────────────────────────────────
@@ -157,12 +165,16 @@ export function SmartSpend() {
 
       {/* Bottom input area */}
       <div className="border-t bg-card/50 p-2 space-y-2">
-        <CategoryChips onSelect={handleCategorySelect} />
+        <CategoryChips
+          selected={selectedCategories}
+          onToggle={handleCategoryToggle}
+          onClear={handleClearCategories}
+        />
         <SmartInput
           onSend={handleSend}
           isPending={sendMutation.isPending}
           conversationState={conversationState}
-          prefill={categoryPrefill}
+          selectedCategories={selectedCategories}
         />
       </div>
     </div>

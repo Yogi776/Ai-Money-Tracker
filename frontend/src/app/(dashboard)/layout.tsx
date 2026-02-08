@@ -18,7 +18,6 @@ import {
   X,
   User,
   ChevronDown,
-  Plus,
   Wallet,
   Flame,
   Hourglass,
@@ -30,7 +29,6 @@ import {
   Settings,
   Zap
 } from 'lucide-react';
-import { QuickAddModal } from '@/components/quick-add-modal';
 import { OnboardingTour } from '@/components/onboarding-tour';
 import { StreakModal } from '@/components/streak-modal';
 import { NotificationBell } from '@/components/notifications/notification-bell';
@@ -77,7 +75,6 @@ export default function DashboardLayout({
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [streakModalOpen, setStreakModalOpen] = useState(false);
 
   // Fetch streak status - wait for user to be fully loaded
@@ -261,17 +258,6 @@ export default function DashboardLayout({
         )}
       </div>
 
-      {/* Floating Action Button */}
-      <button
-        onClick={() => setQuickAddOpen(true)}
-        className="fixed bottom-6 right-6 lg:bottom-8 lg:right-8 z-50 w-14 h-14 bg-primary text-primary-foreground rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-105 flex items-center justify-center"
-        aria-label="Add transaction"
-      >
-        <Plus size={24} />
-      </button>
-
-      {/* Quick Add Modal */}
-      <QuickAddModal open={quickAddOpen} onOpenChange={setQuickAddOpen} />
 
       {/* Onboarding Tour */}
       <OnboardingTour />

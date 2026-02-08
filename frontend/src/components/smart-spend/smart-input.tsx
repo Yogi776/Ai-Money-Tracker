@@ -8,7 +8,7 @@ interface SmartInputProps {
   onSend: (message: string) => void;
   isPending: boolean;
   conversationState: string;
-  prefill?: string;
+  selectedCategories: string[];
 }
 
 // Simple client-side preview detection
@@ -44,7 +44,10 @@ function detectPreview(text: string): { amount?: string; category?: string } | n
   return result.amount || result.category ? result : null;
 }
 
-function getPlaceholder(state: string): string {
+function getPlaceholder(state: string, hasCategories: boolean): string {
+  if (hasCategories) {
+    return 'Enter amounts: "200, 150" or "food=200, transport=150"';
+  }
   switch (state) {
     case 'AWAITING_CONFIRMATION':
       return 'Type "yes" to save or "edit" to change...';
@@ -53,32 +56,75 @@ function getPlaceholder(state: string): string {
     case 'AWAITING_CORRECTION_CHOICE':
       return 'Replace or add new?';
     default:
-      return 'Type "lunch 200" or tap a category...';
+      return 'Type "lunch 200" or tap categories above...';
   }
 }
 
-export function SmartInput({ onSend, isPending, conversationState, prefill }: SmartInputProps) {
+export function SmartInput({ onSend, isPending, conversationState, selectedCategories }: SmartInputProps) {
   const [input, setInput] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
-  const preview = detectPreview(input);
+  const preview = selectedCategories.length === 0 ? detectPreview(input) : null;
+  const hasCategories = selectedCategories.length > 0;
 
+  // Focus input when categories change
   useEffect(() => {
-    if (prefill) {
-      setInput(prefill + ' ');
+    if (selectedCategories.length > 0) {
       inputRef.current?.focus();
     }
-  }, [prefill]);
+  }, [selectedCategories]);
 
   const handleSend = () => {
-    const trimmed = input.trim();
-    if (!trimmed || isPending) return;
-    onSend(trimmed);
+    if (isPending) return;
+
+    let message = '';
+
+    if (hasCategories && input.trim()) {
+      // Parse amounts from input and pair with selected categories
+      const amounts = input.match(/\d+(?:,\d{3})*(?:\.\d{1,2})?/g) || [];
+
+      if (amounts.length === 1 && selectedCategories.length > 1) {
+        // Single amount → apply to all categories
+        const amt = amounts[0];
+        message = selectedCategories.map((cat) => `${cat}=${amt}`).join(', ');
+      } else if (amounts.length >= selectedCategories.length) {
+        // Multiple amounts → pair with categories in order
+        message = selectedCategories.map((cat, i) => `${cat}=${amounts[i]}`).join(', ');
+      } else {
+        // Partial amounts → pair what we can, leave rest for AI
+        message = selectedCategories
+          .map((cat, i) => (amounts[i] ? `${cat}=${amounts[i]}` : cat))
+          .join(', ') + (input.trim() ? ` ${input.trim()}` : '');
+      }
+    } else if (input.trim()) {
+      message = input.trim();
+    }
+
+    if (!message) return;
+
+    onSend(message);
     setInput('');
   };
 
   return (
     <div className="space-y-1.5">
-      {/* Live preview */}
+      {/* Selected categories as tags */}
+      {hasCategories && (
+        <div className="flex items-center gap-1.5 px-2 flex-wrap" role="status" aria-live="polite">
+          {selectedCategories.map((cat) => (
+            <span
+              key={cat}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary text-primary-foreground text-[10px] font-medium"
+            >
+              {cat}
+            </span>
+          ))}
+          <span className="text-[10px] text-muted-foreground">
+            + enter amount{selectedCategories.length > 1 ? 's' : ''}
+          </span>
+        </div>
+      )}
+
+      {/* Live preview (only when no categories selected) */}
       {preview && (
         <div className="flex items-center gap-1.5 px-2" role="status" aria-live="polite">
           {preview.category && (
@@ -107,7 +153,7 @@ export function SmartInput({ onSend, isPending, conversationState, prefill }: Sm
               handleSend();
             }
           }}
-          placeholder={getPlaceholder(conversationState)}
+          placeholder={getPlaceholder(conversationState, hasCategories)}
           disabled={isPending}
           className="flex-1 bg-transparent border-0 outline-none text-sm placeholder:text-muted-foreground/60 disabled:opacity-50"
           aria-label="Expense message"
@@ -116,7 +162,7 @@ export function SmartInput({ onSend, isPending, conversationState, prefill }: Sm
           size="icon"
           className="h-8 w-8 shrink-0 rounded-full"
           onClick={handleSend}
-          disabled={!input.trim() || isPending}
+          disabled={(!input.trim() && !hasCategories) || isPending}
           aria-label="Send message"
         >
           {isPending ? (
@@ -129,8 +175,12 @@ export function SmartInput({ onSend, isPending, conversationState, prefill }: Sm
 
       {/* Helper text */}
       <p className="text-[10px] text-muted-foreground/50 px-2">
-        {conversationState === 'IDLE'
-          ? 'Try: "food=250, transport=350" or "spent 500 on groceries"'
+        {hasCategories
+          ? selectedCategories.length === 1
+            ? `Type an amount for ${selectedCategories[0]}, e.g. "200"`
+            : `Type amounts separated by commas, e.g. "${selectedCategories.map((_, i) => (i + 1) * 100).join(', ')}"`
+          : conversationState === 'IDLE'
+          ? 'Try: "food=250, transport=350" or tap categories above'
           : conversationState === 'AWAITING_CONFIRMATION'
           ? 'Say "yes" to save, "edit" to change, or "cancel" to discard'
           : ''}

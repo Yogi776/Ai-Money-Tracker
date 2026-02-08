@@ -27,6 +27,16 @@ router.get('/modules/:slug', async (req: Request, res: Response, next: NextFunct
   }
 });
 
+// Admin: Seed modules (public for initial setup)
+router.post('/seed', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await educationService.seed();
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Authenticated routes
 router.use(authenticate);
 
@@ -48,16 +58,6 @@ router.post('/progress/:moduleId', async (req: Request, res: Response, next: Nex
     const { completed, score } = req.body;
     const progress = await educationService.updateProgress(userId, String(req.params.moduleId), { completed, score });
     res.json({ progress });
-  } catch (error) {
-    next(error);
-  }
-});
-
-// Admin: Seed modules
-router.post('/seed', async (_req: Request, res: Response, next: NextFunction) => {
-  try {
-    const result = await educationService.seed();
-    res.json(result);
   } catch (error) {
     next(error);
   }
