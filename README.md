@@ -64,7 +64,7 @@ flowchart TB
             I["🏆 Challenges"]
             J["🔥 Gamification"]
             K["📚 Education"]
-            L["👨‍👩‍👧‍👦 Family"]
+            L["👪 Family"]
         end
         
         subgraph Utility["Utility"]
