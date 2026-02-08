@@ -537,13 +537,6 @@ class ApiClient {
     return this.request(`/api/v1/debt/${id}`, { method: 'DELETE' });
   }
 
-  async recordDebtPayment(id: string, amount: number, date?: string) {
-    return this.request<{ debt: DebtAccount; paymentAmount: number; isFullyPaid: boolean }>(
-      `/api/v1/debt/${id}/payment`,
-      { method: 'POST', body: JSON.stringify({ amount, date }) }
-    );
-  }
-
   async simulatePayoff(strategy: 'snowball' | 'avalanche' | 'minimum', extraMonthly?: number) {
     return this.request<{ simulation: PayoffSimulation }>('/api/v1/debt/simulate', {
       method: 'POST', body: JSON.stringify({ strategy, extraMonthly }),

@@ -236,28 +236,6 @@ export const notificationTriggers = {
   },
 
   /**
-   * Debt payment due reminder — fires 3 days before the due date
-   */
-  async debtDueReminder(userId: string, data: {
-    debtId: string;
-    name: string;
-    amount: number;
-    dueDate: number;
-  }) {
-    try {
-      await notificationsService.create({
-        userId,
-        type: 'debt_due',
-        title: `Debt Payment Due: ${data.name}`,
-        body: `Your ${data.name} payment of ₹${data.amount.toLocaleString()} is due in 3 days (on the ${data.dueDate}${getOrdinalSuffix(data.dueDate)}).`,
-        data,
-      });
-    } catch (err) {
-      logger.error({ err }, 'Failed to create debt due reminder notification');
-    }
-  },
-
-  /**
    * Quarterly health check
    */
   async quarterlyHealthCheck(userId: string, data: {
@@ -279,13 +257,3 @@ export const notificationTriggers = {
     }
   },
 };
-
-/** Helper to get ordinal suffix (st, nd, rd, th) for a day number */
-function getOrdinalSuffix(day: number): string {
-  if (day >= 11 && day <= 13) return 'th';
-  const lastDigit = day % 10;
-  if (lastDigit === 1) return 'st';
-  if (lastDigit === 2) return 'nd';
-  if (lastDigit === 3) return 'rd';
-  return 'th';
-}

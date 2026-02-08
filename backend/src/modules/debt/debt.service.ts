@@ -1,6 +1,4 @@
 import { prisma } from '../../config/database.js';
-import { logger } from '../../utils/logger.js';
-import { notificationTriggers } from '../notifications/notifications.triggers.js';
 
 export interface CreateDebtInput {
   name: string;
@@ -191,94 +189,5 @@ export const debtService = {
       debtFreeDate: debtFreeDate.toISOString().split('T')[0],
       monthlyBreakdown: breakdown,
     };
-  },
-
-  /**
-   * Record a payment toward a debt — reduces the balance and optionally creates a linked expense transaction.
-   */
-  async recordPayment(userId: string, debtId: string, amount: number, date?: string) {
-    const debt = await prisma.debtAccount.findFirst({
-      where: { id: debtId, userId },
-    });
-    if (!debt) throw new Error('Debt not found');
-
-    const currentBalance = Number(debt.currentBalance);
-    const paymentAmount = Math.min(amount, currentBalance);
-    const newBalance = Math.round((currentBalance - paymentAmount) * 100) / 100;
-    const isFullyPaid = newBalance <= 0;
-
-    // Update the debt balance
-    await prisma.debtAccount.update({
-      where: { id: debtId },
-      data: {
-        currentBalance: newBalance,
-        ...(isFullyPaid && {
-          isActive: false,
-          endDate: new Date(),
-        }),
-      },
-    });
-
-    // Try to create a linked expense transaction under a "Debt Payment" category
-    try {
-      // Find or create the "Debt Payment" category for this user
-      let category = await prisma.category.findFirst({
-        where: { userId, name: 'Debt Payment' },
-      });
-      if (!category) {
-        category = await prisma.category.create({
-          data: { userId, name: 'Debt Payment', type: 'expense' },
-        });
-      }
-
-      await prisma.transaction.create({
-        data: {
-          userId,
-          type: 'expense',
-          amount: paymentAmount,
-          currency: 'INR',
-          occurredAt: date ? new Date(date) : new Date(),
-          categoryId: category.id,
-          notes: `Debt payment: ${debt.name}`,
-        },
-      });
-    } catch (err) {
-      logger.warn({ err, debtId }, 'Could not create linked transaction for debt payment');
-    }
-
-    const updatedDebt = await prisma.debtAccount.findFirst({ where: { id: debtId } });
-    return { debt: updatedDebt, paymentAmount, isFullyPaid };
-  },
-
-  /**
-   * Check for debts with due dates 3 days from now and send reminder notifications.
-   */
-  async checkDebtDueReminders() {
-    const today = new Date();
-    const reminderDay = new Date(today);
-    reminderDay.setDate(reminderDay.getDate() + 3);
-    const dayOfMonth = reminderDay.getDate();
-
-    const debts = await prisma.debtAccount.findMany({
-      where: {
-        isActive: true,
-        dueDate: dayOfMonth,
-      },
-    });
-
-    for (const debt of debts) {
-      try {
-        await notificationTriggers.debtDueReminder(debt.userId, {
-          debtId: debt.id,
-          name: debt.name,
-          amount: Number(debt.minimumPayment),
-          dueDate: dayOfMonth,
-        });
-      } catch (err) {
-        logger.error({ err, debtId: debt.id }, 'Failed to send debt due reminder');
-      }
-    }
-
-    return { checked: debts.length };
   },
 };

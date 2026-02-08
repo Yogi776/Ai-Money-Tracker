@@ -75,22 +75,6 @@ router.delete('/:id', async (req: Request, res: Response, next: NextFunction) =>
   }
 });
 
-// Record a payment toward a debt
-router.post('/:id/payment', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const userId = requireAuth(req);
-    const { amount, date } = req.body;
-    if (!amount || amount <= 0) {
-      res.status(400).json({ code: 'BAD_REQUEST', message: 'amount must be a positive number' });
-      return;
-    }
-    const result = await debtService.recordPayment(userId, String(req.params.id), Number(amount), date);
-    res.json(result);
-  } catch (error) {
-    next(error);
-  }
-});
-
 // Simulate payoff
 router.post('/simulate', async (req: Request, res: Response, next: NextFunction) => {
   try {

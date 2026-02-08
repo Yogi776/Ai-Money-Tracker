@@ -109,7 +109,7 @@ export const queryKeys = {
     all: ['debt'] as const,
     list: () => [...queryKeys.debt.all, 'list'] as const,
     overview: () => [...queryKeys.debt.all, 'overview'] as const,
-    simulation: (strategy: string, extraMonthly?: number) => [...queryKeys.debt.all, 'simulation', strategy, extraMonthly ?? 0] as const,
+    simulation: (strategy: string) => [...queryKeys.debt.all, 'simulation', strategy] as const,
   },
 
   // Challenges
