@@ -26,7 +26,8 @@ import {
   GraduationCap,
   BarChart3,
   Settings,
-  Zap
+  Zap,
+  Landmark,
 } from 'lucide-react';
 import { OnboardingTour } from '@/components/onboarding-tour';
 import { StreakModal } from '@/components/streak-modal';
@@ -55,6 +56,7 @@ const navGroups = [
   {
     label: 'More',
     items: [
+      { href: '/loans', label: 'Loan Tracker', icon: Landmark },
       { href: '/challenges', label: 'Challenges', icon: Trophy },
       { href: '/learn', label: 'Learn', icon: GraduationCap },
       { href: '/family', label: 'Family', icon: Users },

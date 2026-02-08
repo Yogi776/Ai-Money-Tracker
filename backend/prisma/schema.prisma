@@ -46,6 +46,7 @@ model User {
   microSavingsRules   MicroSavingsRule[]
   plan                UserPlan?
   onboarding          OnboardingProgress?
+  loans               Loan[]
 
   @@map("users")
 }
@@ -731,4 +732,54 @@ model OnboardingProgress {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("onboarding_progress")
+}
+
+// ============================================================================
+// LOAN TRACKER
+// ============================================================================
+
+model Loan {
+  id                       String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId                   String    @map("user_id") @db.Uuid
+  loanName                 String    @map("loan_name")
+  lenderName               String?   @map("lender_name")
+  loanType                 String    @map("loan_type") // personal, home, auto, education, credit_card, other
+  principalAmount          Decimal   @map("principal_amount") @db.Decimal(14, 2)
+  interestRateAnnual       Decimal   @map("interest_rate_annual") @db.Decimal(5, 2) // APR %
+  interestType             String    @map("interest_type") // reducing_balance, simple_interest
+  tenureMonths             Int       @map("tenure_months")
+  startDate                DateTime  @map("start_date") @db.Date
+  emiDayOfMonth            Int?      @map("emi_day_of_month") // 1-28
+  prepaymentAllowed        Boolean   @default(true) @map("prepayment_allowed")
+  prepaymentPenaltyPercent Decimal   @default(0) @map("prepayment_penalty_percent") @db.Decimal(5, 2)
+  foreclosureFeeFlat       Decimal   @default(0) @map("foreclosure_fee_flat") @db.Decimal(12, 2)
+  notes                    String?
+  status                   String    @default("active") // active, closed
+  createdAt                DateTime  @default(now()) @map("created_at")
+  updatedAt                DateTime  @updatedAt @map("updated_at")
+  deletedAt                DateTime? @map("deleted_at") @db.Timestamptz()
+
+  // Relations
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payments LoanPayment[]
+
+  @@index([userId, status])
+  @@index([userId, deletedAt])
+  @@map("loans")
+}
+
+model LoanPayment {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  loanId      String   @map("loan_id") @db.Uuid
+  paymentDate DateTime @map("payment_date") @db.Date
+  amount      Decimal  @db.Decimal(14, 2)
+  paymentType String   @map("payment_type") // emi, prepayment, fee
+  notes       String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  // Relations
+  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@index([loanId, paymentDate])
+  @@map("loan_payments")
 }

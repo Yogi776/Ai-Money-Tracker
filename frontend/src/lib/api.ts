@@ -700,6 +700,57 @@ class ApiClient {
   async getChatAnalytics() {
     return this.request<DailyAnalytics>('/api/v1/chat/analytics');
   }
+
+  // =========================================================================
+  // LOAN TRACKER
+  // =========================================================================
+  async getLoans(params?: { status?: string; loanType?: string }) {
+    const query = new URLSearchParams();
+    if (params?.status) query.set('status', params.status);
+    if (params?.loanType) query.set('loanType', params.loanType);
+    const qs = query.toString();
+    return this.request<{ loans: Loan[] }>(`/api/v1/loans${qs ? `?${qs}` : ''}`);
+  }
+
+  async getLoanDetail(id: string) {
+    return this.request<{ loan: Loan; dashboard: LoanDashboard; schedule: AmortizationRow[] }>(`/api/v1/loans/${id}`);
+  }
+
+  async createLoan(data: CreateLoanInput) {
+    return this.request<{ loan: Loan }>('/api/v1/loans', { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async updateLoan(id: string, data: Partial<CreateLoanInput>) {
+    return this.request<{ loan: Loan }>(`/api/v1/loans/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+  }
+
+  async deleteLoan(id: string) {
+    return this.request(`/api/v1/loans/${id}`, { method: 'DELETE' });
+  }
+
+  async getLoanPayments(id: string) {
+    return this.request<{ payments: LoanPayment[] }>(`/api/v1/loans/${id}/payments`);
+  }
+
+  async addLoanPayment(id: string, data: CreatePaymentInput) {
+    return this.request<{ payment: LoanPayment }>(`/api/v1/loans/${id}/payments`, { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async deleteLoanPayment(loanId: string, paymentId: string) {
+    return this.request(`/api/v1/loans/${loanId}/payments/${paymentId}`, { method: 'DELETE' });
+  }
+
+  async getLoanRecommendations(id: string, params: RecommendationParams) {
+    const query = new URLSearchParams();
+    if (params.extraPerMonth) query.set('extraPerMonth', String(params.extraPerMonth));
+    if (params.lumpSum) query.set('lumpSum', String(params.lumpSum));
+    if (params.lumpSumMonth !== undefined) query.set('lumpSumMonth', String(params.lumpSumMonth));
+    if (params.reduceMonths) query.set('reduceMonths', String(params.reduceMonths));
+    if (params.increaseEmiBy) query.set('increaseEmiBy', String(params.increaseEmiBy));
+    if (params.targetCloseDate) query.set('targetCloseDate', params.targetCloseDate);
+    const qs = query.toString();
+    return this.request<LoanRecommendations>(`/api/v1/loans/${id}/recommendations${qs ? `?${qs}` : ''}`);
+  }
 }
 
 export const api = new ApiClient(API_URL);
@@ -1317,4 +1368,115 @@ export interface DailyAnalytics {
     percentage: number;
   }>;
   aiInsight: string | null;
+}
+
+// ─── Loan Tracker Types ─────────────────────────────────────────
+
+export interface Loan {
+  id: string;
+  loanName: string;
+  lenderName: string | null;
+  loanType: string;
+  principalAmount: number;
+  interestRateAnnual: number;
+  interestType: string;
+  tenureMonths: number;
+  startDate: string;
+  emiDayOfMonth: number | null;
+  prepaymentAllowed: boolean;
+  prepaymentPenaltyPercent: number;
+  foreclosureFeeFlat: number;
+  notes: string | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LoanPayment {
+  id: string;
+  loanId: string;
+  paymentDate: string;
+  amount: number;
+  paymentType: string;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface LoanDashboard {
+  emi: number;
+  totalPayable: number;
+  totalInterest: number;
+  totalPrincipalPaidToDate: number;
+  totalInterestPaidToDate: number;
+  totalPaidToDate: number;
+  remainingPrincipal: number;
+  remainingInterestEstimate: number;
+  remainingBalance: number;
+  progressPercent: number;
+  nextPaymentDate: string | null;
+  nextPaymentAmount: number;
+  estimatedCloseDate: string;
+}
+
+export interface AmortizationRow {
+  monthNumber: number;
+  paymentDate: string;
+  openingPrincipal: number;
+  emiAmount: number;
+  interestComponent: number;
+  principalComponent: number;
+  closingPrincipal: number;
+  cumulativeInterestPaid: number;
+  cumulativePrincipalPaid: number;
+}
+
+export interface CreateLoanInput {
+  loanName: string;
+  lenderName?: string;
+  loanType: string;
+  principalAmount: number;
+  interestRateAnnual: number;
+  interestType: string;
+  tenureMonths: number;
+  startDate: string;
+  emiDayOfMonth?: number;
+  prepaymentAllowed?: boolean;
+  prepaymentPenaltyPercent?: number;
+  foreclosureFeeFlat?: number;
+  notes?: string;
+}
+
+export interface CreatePaymentInput {
+  paymentDate: string;
+  amount: number;
+  paymentType: string;
+  notes?: string;
+}
+
+export interface RecommendationParams {
+  extraPerMonth?: number;
+  lumpSum?: number;
+  lumpSumMonth?: number;
+  reduceMonths?: number;
+  increaseEmiBy?: number;
+  targetCloseDate?: string;
+}
+
+export interface LoanScenario {
+  scenarioName: string;
+  emi: number;
+  tenureMonths: number;
+  closeDate: string;
+  totalInterest: number;
+  interestSaved: number;
+  extraOutflowPerMonth: number;
+  netSavings: number;
+}
+
+export interface LoanRecommendations {
+  baseline: LoanScenario;
+  scenarios: LoanScenario[];
+  bestScenario: LoanScenario | null;
+  bestExplanation: string;
+  tips: string[];
 }

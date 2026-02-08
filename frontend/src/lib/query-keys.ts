@@ -150,6 +150,15 @@ export const queryKeys = {
     weekly: () => [...queryKeys.reviews.all, 'weekly'] as const,
     monthly: () => [...queryKeys.reviews.all, 'monthly'] as const,
   },
+
+  // Loan Tracker
+  loans: {
+    all: ['loans'] as const,
+    list: (filters?: { status?: string; loanType?: string }) => [...queryKeys.loans.all, 'list', filters] as const,
+    detail: (id: string) => [...queryKeys.loans.all, 'detail', id] as const,
+    payments: (id: string) => [...queryKeys.loans.all, 'payments', id] as const,
+    recommendations: (id: string, params?: Record<string, unknown>) => [...queryKeys.loans.all, 'recommendations', id, params] as const,
+  },
 } as const;
 
 // Type helper to extract query key type

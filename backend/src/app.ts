@@ -30,6 +30,7 @@ import educationRoutes from './modules/education/education.routes.js';
 import microSavingsRoutes from './modules/micro-savings/micro-savings.routes.js';
 import reviewsRoutes from './modules/notifications/reviews.routes.js';
 import chatRoutes from './modules/assistant/expense-tracker/chat.routes.js';
+import loanRoutes from './modules/loans/loans.routes.js';
 
 export function createApp(): Express {
   const app = express();
@@ -179,6 +180,7 @@ export function createApp(): Express {
   app.use('/api/v1/micro-savings', microSavingsRoutes);
   app.use('/api/v1/reviews', reviewsRoutes);
   app.use('/api/v1/chat', chatRoutes);
+  app.use('/api/v1/loans', loanRoutes);
 
   // 404 handler
   app.use(notFoundHandler);

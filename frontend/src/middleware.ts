@@ -18,6 +18,7 @@ const protectedPaths = [
   '/settings',
   '/expense-chat',
   '/smart-tracker',
+  '/loans',
 ];
 
 const authPaths = ['/login', '/signup', '/forgot-password', '/reset-password'];

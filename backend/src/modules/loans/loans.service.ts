@@ -1,0 +1,286 @@
+/**
+ * Loans Service — CRUD, payments, dashboard, and recommendation operations.
+ */
+
+import { prisma } from '../../config/database.js';
+import {
+  type LoanInput,
+  type PaymentRecord,
+  calculateEMI,
+  generateAmortizationSchedule,
+  computeLoanDashboard,
+  simulateExtraMonthlyPayment,
+  simulateLumpSumPrepayment,
+  calculateEMIForTargetCloseDate,
+  calculateTenureForIncreasedEMI,
+  calculateInterestSavedForReducedTenure,
+  buildSimulationResult,
+  compareScenarios,
+  generateTips,
+} from './loan-calculator.js';
+
+// ─── Input types ────────────────────────────────────────────────
+
+export interface CreateLoanInput {
+  loanName: string;
+  lenderName?: string;
+  loanType: string;
+  principalAmount: number;
+  interestRateAnnual: number;
+  interestType: string;
+  tenureMonths: number;
+  startDate: string;
+  emiDayOfMonth?: number;
+  prepaymentAllowed?: boolean;
+  prepaymentPenaltyPercent?: number;
+  foreclosureFeeFlat?: number;
+  notes?: string;
+}
+
+export interface CreatePaymentInput {
+  paymentDate: string;
+  amount: number;
+  paymentType: string;
+  notes?: string;
+}
+
+export interface RecommendationParams {
+  extraPerMonth?: number;
+  lumpSum?: number;
+  lumpSumMonth?: number;
+  reduceMonths?: number;
+  increaseEmiBy?: number;
+  targetCloseDate?: string;
+}
+
+// ─── Helpers ────────────────────────────────────────────────────
+
+function toLoanInput(loan: {
+  principalAmount: unknown;
+  interestRateAnnual: unknown;
+  interestType: string;
+  tenureMonths: number;
+  startDate: Date | string;
+  emiDayOfMonth: number | null;
+  prepaymentAllowed: boolean;
+  prepaymentPenaltyPercent: unknown;
+  foreclosureFeeFlat: unknown;
+  loanType: string;
+}): LoanInput {
+  return {
+    principalAmount: Number(loan.principalAmount),
+    interestRateAnnual: Number(loan.interestRateAnnual),
+    interestType: loan.interestType as 'reducing_balance' | 'simple_interest',
+    tenureMonths: loan.tenureMonths,
+    startDate: typeof loan.startDate === 'string' ? loan.startDate : loan.startDate.toISOString().split('T')[0],
+    emiDayOfMonth: loan.emiDayOfMonth ?? undefined,
+    prepaymentAllowed: loan.prepaymentAllowed,
+    prepaymentPenaltyPercent: Number(loan.prepaymentPenaltyPercent),
+    foreclosureFeeFlat: Number(loan.foreclosureFeeFlat),
+    loanType: loan.loanType,
+  };
+}
+
+function toPaymentRecords(payments: Array<{ paymentDate: Date | string; amount: unknown; paymentType: string }>): PaymentRecord[] {
+  return payments.map(p => ({
+    paymentDate: typeof p.paymentDate === 'string' ? p.paymentDate : p.paymentDate.toISOString().split('T')[0],
+    amount: Number(p.amount),
+    paymentType: p.paymentType as 'emi' | 'prepayment' | 'fee',
+  }));
+}
+
+// ─── Service ────────────────────────────────────────────────────
+
+export const loansService = {
+  // ── CRUD ────────────────────────────────────────────────────
+
+  async create(userId: string, input: CreateLoanInput) {
+    return prisma.loan.create({
+      data: {
+        userId,
+        loanName: input.loanName,
+        lenderName: input.lenderName,
+        loanType: input.loanType,
+        principalAmount: input.principalAmount,
+        interestRateAnnual: input.interestRateAnnual,
+        interestType: input.interestType,
+        tenureMonths: input.tenureMonths,
+        startDate: new Date(input.startDate),
+        emiDayOfMonth: input.emiDayOfMonth,
+        prepaymentAllowed: input.prepaymentAllowed ?? true,
+        prepaymentPenaltyPercent: input.prepaymentPenaltyPercent ?? 0,
+        foreclosureFeeFlat: input.foreclosureFeeFlat ?? 0,
+        notes: input.notes,
+      },
+    });
+  },
+
+  async getAll(userId: string, filters?: { status?: string; loanType?: string }) {
+    return prisma.loan.findMany({
+      where: {
+        userId,
+        deletedAt: null,
+        ...(filters?.status && { status: filters.status }),
+        ...(filters?.loanType && { loanType: filters.loanType }),
+      },
+      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+    });
+  },
+
+  async getById(userId: string, id: string) {
+    return prisma.loan.findFirst({
+      where: { id, userId, deletedAt: null },
+    });
+  },
+
+  async update(userId: string, id: string, input: Partial<CreateLoanInput>) {
+    await prisma.loan.updateMany({
+      where: { id, userId, deletedAt: null },
+      data: {
+        ...input,
+        startDate: input.startDate ? new Date(input.startDate) : undefined,
+      },
+    });
+    return prisma.loan.findFirst({ where: { id, userId } });
+  },
+
+  async softDelete(userId: string, id: string) {
+    return prisma.loan.updateMany({
+      where: { id, userId, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
+  },
+
+  // ── Payments ────────────────────────────────────────────────
+
+  async addPayment(userId: string, loanId: string, input: CreatePaymentInput) {
+    // Verify ownership
+    const loan = await prisma.loan.findFirst({ where: { id: loanId, userId, deletedAt: null } });
+    if (!loan) throw new Error('Loan not found');
+
+    return prisma.loanPayment.create({
+      data: {
+        loanId,
+        paymentDate: new Date(input.paymentDate),
+        amount: input.amount,
+        paymentType: input.paymentType,
+        notes: input.notes,
+      },
+    });
+  },
+
+  async getPayments(userId: string, loanId: string) {
+    // Verify ownership
+    const loan = await prisma.loan.findFirst({ where: { id: loanId, userId, deletedAt: null } });
+    if (!loan) throw new Error('Loan not found');
+
+    return prisma.loanPayment.findMany({
+      where: { loanId },
+      orderBy: { paymentDate: 'desc' },
+    });
+  },
+
+  async deletePayment(userId: string, loanId: string, paymentId: string) {
+    const loan = await prisma.loan.findFirst({ where: { id: loanId, userId, deletedAt: null } });
+    if (!loan) throw new Error('Loan not found');
+
+    return prisma.loanPayment.deleteMany({
+      where: { id: paymentId, loanId },
+    });
+  },
+
+  // ── Dashboard ───────────────────────────────────────────────
+
+  async getDashboard(userId: string, loanId: string) {
+    const loan = await prisma.loan.findFirst({ where: { id: loanId, userId, deletedAt: null } });
+    if (!loan) throw new Error('Loan not found');
+
+    const payments = await prisma.loanPayment.findMany({
+      where: { loanId },
+      orderBy: { paymentDate: 'asc' },
+    });
+
+    const loanInput = toLoanInput(loan);
+    const paymentRecords = toPaymentRecords(payments);
+
+    const dashboard = computeLoanDashboard(loanInput, paymentRecords);
+    const schedule = generateAmortizationSchedule(loanInput);
+
+    return { loan, dashboard, schedule };
+  },
+
+  // ── Recommendations ─────────────────────────────────────────
+
+  async getRecommendations(userId: string, loanId: string, params: RecommendationParams) {
+    const loan = await prisma.loan.findFirst({ where: { id: loanId, userId, deletedAt: null } });
+    if (!loan) throw new Error('Loan not found');
+
+    const loanInput = toLoanInput(loan);
+    const baselineSchedule = generateAmortizationSchedule(loanInput);
+    const baselineInterest = baselineSchedule.reduce((s, row) => s + row.interestComponent, 0);
+    const baselineEMI = calculateEMI(loanInput.principalAmount, loanInput.interestRateAnnual, loanInput.tenureMonths, loanInput.interestType);
+
+    const baseline = buildSimulationResult('Baseline', loanInput, baselineSchedule, baselineInterest, baselineEMI);
+    const scenarios = [];
+
+    // A) Extra monthly payment
+    if (params.extraPerMonth && params.extraPerMonth > 0) {
+      const schedule = simulateExtraMonthlyPayment(loanInput, params.extraPerMonth);
+      scenarios.push(buildSimulationResult(
+        `Extra ₹${params.extraPerMonth.toLocaleString('en-IN')}/month`,
+        loanInput, schedule, baselineInterest, baselineEMI, params.extraPerMonth,
+        params.extraPerMonth * schedule.length
+      ));
+    }
+
+    // B) Lump sum prepayment
+    if (params.lumpSum && params.lumpSum > 0) {
+      const month = params.lumpSumMonth ?? 0;
+      const schedule = simulateLumpSumPrepayment(loanInput, params.lumpSum, month);
+      scenarios.push(buildSimulationResult(
+        `Lump sum ₹${params.lumpSum.toLocaleString('en-IN')}`,
+        loanInput, schedule, baselineInterest, baselineEMI, 0, params.lumpSum
+      ));
+    }
+
+    // C) Reduce tenure
+    if (params.reduceMonths && params.reduceMonths > 0) {
+      const result = calculateInterestSavedForReducedTenure(loanInput, params.reduceMonths);
+      const newLoan: LoanInput = { ...loanInput, tenureMonths: result.newTenure };
+      const schedule = generateAmortizationSchedule(newLoan);
+      scenarios.push(buildSimulationResult(
+        `Reduce ${params.reduceMonths} months`,
+        loanInput, schedule, baselineInterest, baselineEMI, result.newEMI - baselineEMI
+      ));
+    }
+
+    // D) Target close date
+    if (params.targetCloseDate) {
+      const newEMI = calculateEMIForTargetCloseDate(loanInput, params.targetCloseDate);
+      const { schedule } = calculateTenureForIncreasedEMI(loanInput, newEMI);
+      if (schedule.length > 0) {
+        scenarios.push(buildSimulationResult(
+          `Close by ${params.targetCloseDate}`,
+          loanInput, schedule, baselineInterest, baselineEMI, newEMI - baselineEMI
+        ));
+      }
+    }
+
+    // E) Increase EMI by amount
+    if (params.increaseEmiBy && params.increaseEmiBy > 0) {
+      const newEMI = baselineEMI + params.increaseEmiBy;
+      const { schedule } = calculateTenureForIncreasedEMI(loanInput, newEMI);
+      if (schedule.length > 0) {
+        scenarios.push(buildSimulationResult(
+          `Increase EMI by ₹${params.increaseEmiBy.toLocaleString('en-IN')}`,
+          loanInput, schedule, baselineInterest, baselineEMI, params.increaseEmiBy
+        ));
+      }
+    }
+
+    const comparison = compareScenarios(baseline, scenarios);
+    const tips = generateTips(loanInput);
+
+    return { ...comparison, tips };
+  },
+};
