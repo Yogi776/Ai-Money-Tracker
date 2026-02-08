@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import {
@@ -80,6 +80,35 @@ export function LoanFormDialog({
     notes: editLoan?.notes ?? '',
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  // Reset form whenever the dialog opens or the loan changes
+  useEffect(() => {
+    if (open) {
+      const isYears = editLoan && editLoan.tenureMonths >= 12 && editLoan.tenureMonths % 12 === 0;
+      setTenureUnit(isYears ? 'years' : 'months');
+      setTenureDisplay(
+        editLoan
+          ? (isYears ? editLoan.tenureMonths / 12 : editLoan.tenureMonths)
+          : 1
+      );
+      setForm({
+        loanName: editLoan?.loanName ?? '',
+        lenderName: editLoan?.lenderName ?? '',
+        loanType: editLoan?.loanType ?? 'personal',
+        principalAmount: editLoan ? Number(editLoan.principalAmount) : 0,
+        interestRateAnnual: editLoan ? Number(editLoan.interestRateAnnual) : 0,
+        interestType: editLoan?.interestType ?? 'reducing_balance',
+        tenureMonths: editLoan?.tenureMonths ?? 12,
+        startDate: editLoan?.startDate?.split('T')[0] ?? new Date().toISOString().split('T')[0],
+        emiDayOfMonth: editLoan?.emiDayOfMonth ?? undefined,
+        prepaymentAllowed: editLoan?.prepaymentAllowed ?? true,
+        prepaymentPenaltyPercent: editLoan ? Number(editLoan.prepaymentPenaltyPercent) : 0,
+        foreclosureFeeFlat: editLoan ? Number(editLoan.foreclosureFeeFlat) : 0,
+        notes: editLoan?.notes ?? '',
+      });
+      setErrors({});
+    }
+  }, [open, editLoan]);
 
   function handleTenureChange(val: number, unit: 'months' | 'years') {
     setTenureDisplay(val);
