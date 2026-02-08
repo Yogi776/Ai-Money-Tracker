@@ -15,7 +15,7 @@ import {
 
 // ─── Helpers ────────────────────────────────────────────────────
 
-const LOAN_TYPES = [
+export const LOAN_TYPES = [
   { value: 'personal', label: 'Personal' },
   { value: 'home', label: 'Home' },
   { value: 'auto', label: 'Auto' },
@@ -42,16 +42,28 @@ function calculateEMIPreview(principal: number, apr: number, months: number, typ
 
 // ─── Create/Edit Loan Dialog ─────────────────────────────────
 
-function LoanFormDialog({
+export function LoanFormDialog({
   open,
   onOpenChange,
   editLoan,
+  onSuccess,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   editLoan?: Loan;
+  onSuccess?: () => void;
 }) {
   const qc = useQueryClient();
+  const [tenureUnit, setTenureUnit] = useState<'months' | 'years'>(
+    editLoan && editLoan.tenureMonths >= 12 && editLoan.tenureMonths % 12 === 0 ? 'years' : 'months'
+  );
+  const [tenureDisplay, setTenureDisplay] = useState(
+    editLoan
+      ? (editLoan.tenureMonths >= 12 && editLoan.tenureMonths % 12 === 0
+          ? editLoan.tenureMonths / 12
+          : editLoan.tenureMonths)
+      : 1
+  );
   const [form, setForm] = useState<CreateLoanInput>({
     loanName: editLoan?.loanName ?? '',
     lenderName: editLoan?.lenderName ?? '',
@@ -69,13 +81,19 @@ function LoanFormDialog({
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
+  function handleTenureChange(val: number, unit: 'months' | 'years') {
+    setTenureDisplay(val);
+    setTenureUnit(unit);
+    setForm(p => ({ ...p, tenureMonths: unit === 'years' ? val * 12 : val }));
+  }
+
   const createMutation = useMutation({
     mutationFn: (data: CreateLoanInput) => api.createLoan(data),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: queryKeys.loans.all }); onOpenChange(false); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: queryKeys.loans.all }); onOpenChange(false); onSuccess?.(); },
   });
   const updateMutation = useMutation({
     mutationFn: (data: Partial<CreateLoanInput>) => api.updateLoan(editLoan!.id, data),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: queryKeys.loans.all }); onOpenChange(false); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: queryKeys.loans.all }); onOpenChange(false); onSuccess?.(); },
   });
 
   const emiPreview = calculateEMIPreview(form.principalAmount, form.interestRateAnnual, form.tenureMonths, form.interestType);
@@ -157,10 +175,37 @@ function LoanFormDialog({
                 <option value="simple_interest">Simple Interest</option>
               </select>
             </div>
-            {/* Tenure */}
+            {/* Tenure with years/months toggle */}
             <div>
-              <label className="text-sm font-medium">Tenure (months) *</label>
-              <input type="number" className="w-full mt-1 px-3 py-2 rounded-md border bg-background text-sm" value={form.tenureMonths || ''} onChange={e => setForm(p => ({ ...p, tenureMonths: Number(e.target.value) }))} />
+              <label className="text-sm font-medium">Tenure *</label>
+              <div className="flex mt-1 gap-1">
+                <input
+                  type="number"
+                  min={1}
+                  className="flex-1 px-3 py-2 rounded-l-md border bg-background text-sm"
+                  value={tenureDisplay || ''}
+                  onChange={e => handleTenureChange(Number(e.target.value), tenureUnit)}
+                />
+                <div className="flex border rounded-r-md overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => handleTenureChange(tenureUnit === 'years' ? tenureDisplay * 12 : tenureDisplay, 'months')}
+                    className={`px-2.5 py-2 text-xs font-medium transition-colors ${tenureUnit === 'months' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-muted/80'}`}
+                  >
+                    Mo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleTenureChange(tenureUnit === 'months' ? Math.max(1, Math.round(tenureDisplay / 12)) : tenureDisplay, 'years')}
+                    className={`px-2.5 py-2 text-xs font-medium transition-colors ${tenureUnit === 'years' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-muted/80'}`}
+                  >
+                    Yr
+                  </button>
+                </div>
+              </div>
+              <p className="text-[10px] text-muted-foreground mt-0.5">
+                {form.tenureMonths} months ({(form.tenureMonths / 12).toFixed(1)} years)
+              </p>
               {errors.tenureMonths && <p className="text-xs text-destructive mt-1">{errors.tenureMonths}</p>}
             </div>
           </div>
@@ -389,7 +434,11 @@ function LoanCard({ loan, onView, onEdit, onDelete }: { loan: Loan; onView: () =
         </div>
         <div>
           <p className="text-xs text-muted-foreground">Tenure</p>
-          <p className="font-semibold">{loan.tenureMonths} mo</p>
+          <p className="font-semibold">
+            {loan.tenureMonths >= 12
+              ? `${(loan.tenureMonths / 12).toFixed(loan.tenureMonths % 12 === 0 ? 0 : 1)} yr`
+              : `${loan.tenureMonths} mo`}
+          </p>
         </div>
       </div>
 

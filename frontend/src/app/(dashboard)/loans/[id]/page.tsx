@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft, IndianRupee, Calendar, TrendingDown, Percent,
-  BarChart3, Clock, Target, Plus, Trash2, ChevronLeft, ChevronRight,
+  BarChart3, Clock, Target, Plus, Trash2, ChevronLeft, ChevronRight, Edit,
 } from 'lucide-react';
 import {
   AreaChart, Area, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -17,6 +17,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from '@/components/ui/dialog';
 import { LoanOptimizationPanel } from './optimization-panel';
+import { LoanFormDialog } from '../page';
 
 function fmt(n: number | string): string {
   return Number(n).toLocaleString('en-IN', { maximumFractionDigits: 0 });
@@ -102,6 +103,7 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
   const router = useRouter();
   const qc = useQueryClient();
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [amortPage, setAmortPage] = useState(0);
   const AMORT_PAGE_SIZE = 12;
 
@@ -168,14 +170,24 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
   return (
     <div className="p-4 md:p-6 space-y-6">
       {/* Header */}
-      <div className="flex items-center gap-3">
-        <button onClick={() => router.push('/loans')} className="p-2 rounded-lg hover:bg-muted">
-          <ArrowLeft className="h-5 w-5" />
-        </button>
-        <div>
-          <h1 className="text-xl font-bold">{loan.loanName}</h1>
-          <p className="text-sm text-muted-foreground">{loan.lenderName ?? ''} &middot; {loan.loanType} &middot; {loan.status}</p>
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <button onClick={() => router.push('/loans')} className="p-2 rounded-lg hover:bg-muted">
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div>
+            <h1 className="text-xl font-bold">{loan.loanName}</h1>
+            <p className="text-sm text-muted-foreground">
+              {loan.lenderName ? `${loan.lenderName} · ` : ''}{loan.loanType} · {loan.tenureMonths} months ({(loan.tenureMonths / 12).toFixed(1)} yr) · {loan.status}
+            </p>
+          </div>
         </div>
+        <button
+          onClick={() => setEditDialogOpen(true)}
+          className="flex items-center gap-2 px-4 py-2 rounded-lg border text-sm font-medium hover:bg-muted transition-colors"
+        >
+          <Edit className="h-4 w-4" /> Edit Loan
+        </button>
       </div>
 
       {/* KPI Cards */}
@@ -333,6 +345,17 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
 
       {/* Payment Dialog */}
       <AddPaymentDialog open={paymentDialogOpen} onOpenChange={setPaymentDialogOpen} loanId={id} startDate={typeof loan.startDate === 'string' ? loan.startDate : ''} />
+
+      {/* Edit Loan Dialog */}
+      <LoanFormDialog
+        open={editDialogOpen}
+        onOpenChange={setEditDialogOpen}
+        editLoan={loan as any}
+        onSuccess={() => {
+          qc.invalidateQueries({ queryKey: queryKeys.loans.detail(id) });
+          qc.invalidateQueries({ queryKey: queryKeys.loans.recommendations(id) });
+        }}
+      />
     </div>
   );
 }
