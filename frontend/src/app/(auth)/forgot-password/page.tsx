@@ -55,9 +55,8 @@ export default function ForgotPasswordPage() {
 
   if (submitted) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4">
-        <Card className="w-full max-w-md">
-          <CardHeader>
+      <Card className="w-full">
+        <CardHeader>
             <CardTitle>Check your email</CardTitle>
             <CardDescription>
               If an account exists with <strong>{email}</strong>, we&apos;ve sent a password reset link.
@@ -81,13 +80,11 @@ export default function ForgotPasswordPage() {
             </button>
           </CardFooter>
         </Card>
-      </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
-      <Card className="w-full max-w-md">
+      <Card className="w-full">
         <CardHeader>
           <CardTitle>Forgot your password?</CardTitle>
           <CardDescription>
@@ -129,6 +126,5 @@ export default function ForgotPasswordPage() {
           </CardFooter>
         </form>
       </Card>
-    </div>
   );
 }

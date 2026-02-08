@@ -71,6 +71,24 @@ export class AuthService {
         })),
       });
 
+      // Create default free-tier plan
+      await tx.userPlan.create({
+        data: {
+          userId: newUser.id,
+          tier: 'free',
+          startsAt: new Date(),
+        },
+      });
+
+      // Create onboarding progress
+      await tx.onboardingProgress.create({
+        data: {
+          userId: newUser.id,
+          completedSteps: [],
+          currentDay: 1,
+        },
+      });
+
       return newUser;
     });
 

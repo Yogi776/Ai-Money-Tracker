@@ -96,6 +96,68 @@ export const queryKeys = {
     me: () => [...queryKeys.user.all, 'me'] as const,
     profile: () => [...queryKeys.user.all, 'profile'] as const,
   },
+
+  // Notifications
+  notifications: {
+    all: ['notifications'] as const,
+    list: (options?: { unreadOnly?: boolean }) => [...queryKeys.notifications.all, 'list', options] as const,
+    unreadCount: () => [...queryKeys.notifications.all, 'unreadCount'] as const,
+  },
+
+  // Debt
+  debt: {
+    all: ['debt'] as const,
+    list: () => [...queryKeys.debt.all, 'list'] as const,
+    overview: () => [...queryKeys.debt.all, 'overview'] as const,
+    simulation: (strategy: string) => [...queryKeys.debt.all, 'simulation', strategy] as const,
+  },
+
+  // Challenges
+  challenges: {
+    all: ['challenges'] as const,
+    list: (status?: string) => [...queryKeys.challenges.all, 'list', status] as const,
+    suggestions: () => [...queryKeys.challenges.all, 'suggestions'] as const,
+  },
+
+  // Household / Family
+  household: {
+    all: ['household'] as const,
+    current: () => [...queryKeys.household.all, 'current'] as const,
+  },
+
+  // Onboarding
+  onboarding: {
+    all: ['onboarding'] as const,
+    progress: () => [...queryKeys.onboarding.all, 'progress'] as const,
+  },
+
+  // Education
+  education: {
+    all: ['education'] as const,
+    modules: (filters?: { category?: string; difficulty?: string }) => [...queryKeys.education.all, 'modules', filters] as const,
+    module: (slug: string) => [...queryKeys.education.all, 'module', slug] as const,
+    progress: () => [...queryKeys.education.all, 'progress'] as const,
+  },
+
+  // Micro-Savings
+  microSavings: {
+    all: ['micro-savings'] as const,
+    rules: () => [...queryKeys.microSavings.all, 'rules'] as const,
+  },
+
+  // Smart Tracker / Chat
+  chat: {
+    all: ['chat'] as const,
+    analytics: () => [...queryKeys.chat.all, 'analytics'] as const,
+    categories: () => [...queryKeys.chat.all, 'categories'] as const,
+  },
+
+  // Reviews
+  reviews: {
+    all: ['reviews'] as const,
+    weekly: () => [...queryKeys.reviews.all, 'weekly'] as const,
+    monthly: () => [...queryKeys.reviews.all, 'monthly'] as const,
+  },
 } as const;
 
 // Type helper to extract query key type

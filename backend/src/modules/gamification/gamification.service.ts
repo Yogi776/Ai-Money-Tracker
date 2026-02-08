@@ -31,8 +31,9 @@ function getMilestone(streakDays: number) {
   };
 }
 
-// Helper to calculate hours until streak expires (end of today)
-function calculateHoursUntilExpiry(lastActivityDate: Date | null): number {
+// Helper to calculate minutes until streak expires (end of the calendar day)
+// Returns total minutes remaining so the frontend can display hours + minutes
+function calculateMinutesUntilExpiry(lastActivityDate: Date | null): number {
   if (!lastActivityDate) return 0;
   
   const now = new Date();
@@ -45,7 +46,7 @@ function calculateHoursUntilExpiry(lastActivityDate: Date | null): number {
     const endOfTomorrow = new Date(today);
     endOfTomorrow.setDate(endOfTomorrow.getDate() + 2);
     endOfTomorrow.setHours(0, 0, 0, 0);
-    return Math.max(0, Math.floor((endOfTomorrow.getTime() - now.getTime()) / (1000 * 60 * 60)));
+    return Math.max(0, Math.floor((endOfTomorrow.getTime() - now.getTime()) / (1000 * 60)));
   }
   
   // If last activity was yesterday, streak expires at end of today
@@ -56,7 +57,7 @@ function calculateHoursUntilExpiry(lastActivityDate: Date | null): number {
     const endOfToday = new Date(today);
     endOfToday.setDate(endOfToday.getDate() + 1);
     endOfToday.setHours(0, 0, 0, 0);
-    return Math.max(0, Math.floor((endOfToday.getTime() - now.getTime()) / (1000 * 60 * 60)));
+    return Math.max(0, Math.floor((endOfToday.getTime() - now.getTime()) / (1000 * 60)));
   }
   
   // Streak already expired
@@ -354,9 +355,10 @@ export const gamificationService = {
     // Get streak data after potential resets
     const updatedStreak = await this.getUserStreak(userId);
     
-    const hoursUntilExpiry = calculateHoursUntilExpiry(updatedStreak.lastActivityDate);
-    const isExpiring = hoursUntilExpiry > 0 && hoursUntilExpiry <= 6;
-    const hasExpired = hoursUntilExpiry === 0 && updatedStreak.currentStreak > 0;
+    const minutesUntilExpiry = calculateMinutesUntilExpiry(updatedStreak.lastActivityDate);
+    const hoursUntilExpiry = Math.floor(minutesUntilExpiry / 60);
+    const isExpiring = minutesUntilExpiry > 0 && hoursUntilExpiry < 24;
+    const hasExpired = minutesUntilExpiry === 0 && updatedStreak.currentStreak > 0;
     const milestone = getMilestone(updatedStreak.currentStreak);
     const canRestore = canRestoreStreak(updatedStreak);
     const monthlyRestoresRemaining = MAX_MONTHLY_RESTORES - updatedStreak.monthlyRestoresUsed;
@@ -364,6 +366,7 @@ export const gamificationService = {
     return {
       ...updatedStreak,
       hoursUntilExpiry,
+      minutesUntilExpiry: minutesUntilExpiry % 60,
       isExpiring,
       hasExpired,
       milestone,

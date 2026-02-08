@@ -2,6 +2,8 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { AppError } from '../../utils/errors.js';
 import { gamificationService } from '../gamification/gamification.service.js';
+import { notificationTriggers } from '../notifications/notifications.triggers.js';
+import { microSavingsService } from '../micro-savings/micro-savings.service.js';
 import {
   CreateTransactionInput,
   UpdateTransactionInput,
@@ -131,6 +133,14 @@ export class TransactionsService {
       // Don't fail the transaction if streak update fails
     });
 
+    // Fire-and-forget: Check budget thresholds and create alerts
+    if (input.type === 'expense') {
+      this.checkBudgetThresholds(userId, input.categoryId, category.name).catch(() => {});
+    }
+
+    // Fire-and-forget: Apply micro-savings rules
+    microSavingsService.calculateAndApply(userId, Number(input.amount)).catch(() => {});
+
     return this.toResponse(transaction);
   }
 
@@ -236,6 +246,51 @@ export class TransactionsService {
       createdAt: transaction.createdAt,
       updatedAt: transaction.updatedAt,
     };
+  }
+  /**
+   * Check budget thresholds after a new expense and trigger notifications if exceeded.
+   */
+  private async checkBudgetThresholds(userId: string, categoryId: string, categoryName: string) {
+    const now = new Date();
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+
+    // Find active monthly budget for this category
+    const budget = await prisma.categoryBudget.findFirst({
+      where: {
+        userId,
+        categoryId,
+        period: 'monthly',
+        isActive: true,
+      },
+    });
+
+    if (!budget) return;
+
+    // Sum all expenses this month for this category
+    const result = await prisma.transaction.aggregate({
+      where: {
+        userId,
+        categoryId,
+        type: 'expense',
+        occurredAt: { gte: startOfMonth },
+      },
+      _sum: { amount: true },
+    });
+
+    const spent = Number(result._sum.amount || 0);
+    const limit = Number(budget.amountLimit);
+    const percentage = Math.round((spent / limit) * 100);
+    const alertThreshold = budget.alertAt || 80;
+
+    if (percentage >= alertThreshold) {
+      await notificationTriggers.budgetThresholdAlert(userId, {
+        categoryName,
+        budgetId: budget.id,
+        spent,
+        limit,
+        percentage,
+      });
+    }
   }
 }
 

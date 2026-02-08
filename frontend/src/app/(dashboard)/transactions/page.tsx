@@ -9,10 +9,24 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Plus, Trash2, Edit2, X } from 'lucide-react';
+import { Plus, Trash2, Edit2, X, Zap } from 'lucide-react';
 import { TransactionFilters, TransactionFilterValues, defaultFilterValues } from '@/components/transaction-filters';
 import { Pagination, PaginationInfo } from '@/components/ui/pagination';
 import { buildFilterParams } from '@/lib/filter-utils';
+import Link from 'next/link';
+import { PageSpinner } from '@/components/ui/spinner';
+import { ErrorState } from '@/components/ui/error-state';
+import { toast } from '@/hooks/use-toast';
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogAction,
+  AlertDialogCancel,
+} from '@/components/ui/alert-dialog';
 
 // Default options for payment methods
 const DEFAULT_PAYMENT_METHODS = [
@@ -56,6 +70,7 @@ interface FormErrors {
 export default function TransactionsPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
   const [formData, setFormData] = useState<FormData>({
     type: 'expense',
     amount: '',
@@ -100,7 +115,7 @@ export default function TransactionsPage() {
     });
   }, [filters, page, limit]);
 
-  const { data: transactionsData, isLoading } = useQuery({
+  const { data: transactionsData, isLoading, isError, refetch } = useQuery({
     queryKey: queryKeys.transactions.list(queryParams),
     queryFn: () => api.getTransactions(queryParams),
   });
@@ -155,6 +170,10 @@ export default function TransactionsPage() {
       }
       setShowAddCategory(false);
       setNewCategoryName('');
+      toast({ title: 'Category created', variant: 'success' });
+    },
+    onError: (error: Error) => {
+      toast({ title: 'Error', description: error.message, variant: 'destructive' });
     },
   });
 
@@ -183,9 +202,11 @@ export default function TransactionsPage() {
     onSuccess: () => {
       invalidateAllQueries();
       resetForm();
+      toast({ title: 'Transaction created', variant: 'success' });
     },
     onError: (error: Error) => {
       setErrors({ ...errors, api: error.message || 'Failed to create transaction' });
+      toast({ title: 'Error', description: error.message, variant: 'destructive' });
     },
   });
 
@@ -205,9 +226,11 @@ export default function TransactionsPage() {
     onSuccess: () => {
       invalidateAllQueries();
       resetForm();
+      toast({ title: 'Transaction updated', variant: 'success' });
     },
     onError: (error: Error) => {
       setErrors({ ...errors, api: error.message || 'Failed to update transaction' });
+      toast({ title: 'Error', description: error.message, variant: 'destructive' });
     },
   });
 
@@ -215,6 +238,10 @@ export default function TransactionsPage() {
     mutationFn: (id: string) => api.deleteTransaction(id),
     onSuccess: () => {
       invalidateAllQueries();
+      toast({ title: 'Transaction deleted', variant: 'success' });
+    },
+    onError: (error: Error) => {
+      toast({ title: 'Error', description: error.message, variant: 'destructive' });
     },
   });
 
@@ -391,21 +418,32 @@ export default function TransactionsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold">Daily Expense</h1>
-          <p className="text-muted-foreground">Track your daily income and expenses</p>
+          <h1 className="text-3xl font-bold tracking-tight">Daily Expense</h1>
+          <p className="text-muted-foreground mt-1">Track your daily income and expenses</p>
         </div>
-        <Button onClick={() => {
-          if (!showForm) {
-            resetForm();  // Reset editingId and form data before opening for new transaction
-            setShowForm(true);
-          } else {
-            setShowForm(false);
-          }
-        }}>
-          <Plus className="mr-2 h-4 w-4" />
-          Add Transaction
-        </Button>
+        <Link
+          href="/smart-tracker"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
+        >
+          <Zap className="h-4 w-4" />
+          Smart Tracker
+        </Link>
       </div>
+
+        <div className="space-y-6">
+          <div className="flex justify-end">
+            <Button onClick={() => {
+              if (!showForm) {
+                resetForm();
+                setShowForm(true);
+              } else {
+                setShowForm(false);
+              }
+            }}>
+              <Plus className="mr-2 h-4 w-4" />
+              Add Transaction
+            </Button>
+          </div>
 
       {/* Filters */}
       <TransactionFilters
@@ -425,14 +463,14 @@ export default function TransactionsPage() {
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* API Error Display */}
               {errors.api && (
-                <div className="p-3 text-sm text-red-500 bg-red-50 dark:bg-red-900/20 rounded-md">
+                <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
                   {errors.api}
                 </div>
               )}
 
               {/* Type Selection - Prominent Toggle */}
               <div className="space-y-2 mb-4">
-                <Label className="text-base font-semibold">Transaction Type <span className="text-red-500">*</span></Label>
+                <Label className="text-base font-semibold">Transaction Type <span className="text-destructive">*</span></Label>
                 <div className="flex gap-2">
                   <button
                     type="button"
@@ -442,7 +480,7 @@ export default function TransactionsPage() {
                     }}
                     className={`flex-1 py-3 px-4 rounded-lg font-medium transition-all ${
                       formData.type === 'expense'
-                        ? 'bg-red-500 text-white ring-2 ring-red-500 ring-offset-2'
+                        ? 'bg-destructive text-white ring-2 ring-destructive ring-offset-2'
                         : 'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700'
                     }`}
                   >
@@ -456,7 +494,7 @@ export default function TransactionsPage() {
                     }}
                     className={`flex-1 py-3 px-4 rounded-lg font-medium transition-all ${
                       formData.type === 'income'
-                        ? 'bg-green-500 text-white ring-2 ring-green-500 ring-offset-2'
+                        ? 'bg-success text-white ring-2 ring-success ring-offset-2'
                         : 'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700'
                     }`}
                   >
@@ -474,7 +512,7 @@ export default function TransactionsPage() {
 
                 {/* Amount */}
                 <div className="space-y-2">
-                  <Label>Amount <span className="text-red-500">*</span></Label>
+                  <Label>Amount <span className="text-destructive">*</span></Label>
                   <Input
                     type="number"
                     step="0.01"
@@ -484,17 +522,17 @@ export default function TransactionsPage() {
                       setFormData({ ...formData, amount: e.target.value });
                       clearError('amount');
                     }}
-                    className={errors.amount ? 'border-red-500' : ''}
+                    className={errors.amount ? 'border-destructive' : ''}
                     placeholder="0.00"
                   />
                   {errors.amount && (
-                    <p className="text-sm text-red-500">{errors.amount}</p>
+                    <p className="text-sm text-destructive">{errors.amount}</p>
                   )}
                 </div>
 
                 {/* Date & Time */}
                 <div className="space-y-2">
-                  <Label>Date & Time <span className="text-red-500">*</span></Label>
+                  <Label>Date & Time <span className="text-destructive">*</span></Label>
                   <Input
                     type="datetime-local"
                     value={formData.occurredAt}
@@ -502,20 +540,20 @@ export default function TransactionsPage() {
                       setFormData({ ...formData, occurredAt: e.target.value });
                       clearError('occurredAt');
                     }}
-                    className={errors.occurredAt ? 'border-red-500' : ''}
+                    className={errors.occurredAt ? 'border-destructive' : ''}
                   />
                   {errors.occurredAt && (
-                    <p className="text-sm text-red-500">{errors.occurredAt}</p>
+                    <p className="text-sm text-destructive">{errors.occurredAt}</p>
                   )}
                 </div>
 
                 {/* Category with Add New option */}
                 <div className="space-y-2">
-                  <Label>Category <span className="text-red-500">*</span></Label>
+                  <Label>Category <span className="text-destructive">*</span></Label>
                   {!showAddCategory ? (
                     <div className="flex gap-2">
                       <select
-                        className={`flex-1 h-10 px-3 border rounded-md bg-background ${errors.categoryId ? 'border-red-500' : ''}`}
+                        className={`flex-1 h-10 px-3 border rounded-md bg-background ${errors.categoryId ? 'border-destructive' : ''}`}
                         value={formData.categoryId}
                         onChange={(e) => {
                           setFormData({ ...formData, categoryId: e.target.value });
@@ -567,7 +605,7 @@ export default function TransactionsPage() {
                     </div>
                   )}
                   {errors.categoryId && (
-                    <p className="text-sm text-red-500">{errors.categoryId}</p>
+                    <p className="text-sm text-destructive">{errors.categoryId}</p>
                   )}
                 </div>
 
@@ -734,7 +772,9 @@ export default function TransactionsPage() {
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <div className="text-center py-8">Loading...</div>
+            <PageSpinner />
+          ) : isError ? (
+            <ErrorState onRetry={() => refetch()} />
           ) : transactionsData?.transactions?.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               No transactions yet. Add your first transaction!
@@ -763,7 +803,7 @@ export default function TransactionsPage() {
                         {tx.transactionMode ? (
                           <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
                             tx.transactionMode === 'online' 
-                              ? 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' 
+                              ? 'bg-info/10 text-info' 
                               : 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200'
                           }`}>
                             {tx.transactionMode === 'online' ? 'Online' : 'Offline'}
@@ -778,7 +818,7 @@ export default function TransactionsPage() {
                           )}
                         </div>
                       </td>
-                      <td className={`py-3 text-right font-medium ${tx.type === 'income' ? 'text-green-600' : 'text-red-600'}`}>
+                      <td className={`py-3 text-right font-medium ${tx.type === 'income' ? 'text-success' : 'text-destructive'}`}>
                         {tx.type === 'income' ? '+' : '-'}{formatCurrency(tx.amount)}
                       </td>
                       <td className="py-3 text-right">
@@ -793,11 +833,7 @@ export default function TransactionsPage() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          onClick={() => {
-                            if (confirm('Delete this transaction?')) {
-                              deleteMutation.mutate(tx.id);
-                            }
-                          }}
+                          onClick={() => setDeleteId(tx.id)}
                           disabled={deleteMutation.isPending}
                           className={deleteMutation.isPending ? 'opacity-50 cursor-not-allowed' : ''}
                           aria-label="Delete transaction"
@@ -826,6 +862,33 @@ export default function TransactionsPage() {
           )}
         </CardContent>
       </Card>
+        </div>
+
+      {/* Delete Confirmation Dialog */}
+      <AlertDialog open={!!deleteId} onOpenChange={(open) => { if (!open) setDeleteId(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Transaction</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete this transaction? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (deleteId) {
+                  deleteMutation.mutate(deleteId);
+                  setDeleteId(null);
+                }
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

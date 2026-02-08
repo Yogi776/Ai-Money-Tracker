@@ -126,7 +126,7 @@ export function OnboardingTour({ onComplete }: OnboardingTourProps) {
             {/* Close button */}
             <button
               onClick={handleSkip}
-              className="absolute top-4 right-4 p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+              className="absolute top-4 right-4 p-1 rounded-full hover:bg-muted transition-colors"
             >
               <X className="h-4 w-4 text-muted-foreground" />
             </button>
@@ -151,7 +151,7 @@ export function OnboardingTour({ onComplete }: OnboardingTourProps) {
                       ? 'bg-primary'
                       : index < currentStep
                       ? 'bg-primary/50'
-                      : 'bg-gray-300 dark:bg-gray-600'
+                      : 'bg-muted-foreground/30'
                   }`}
                 />
               ))}

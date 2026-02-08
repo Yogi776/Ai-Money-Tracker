@@ -1305,6 +1305,246 @@ export const AGENT_ROLES: AgentRole[] = [
     optionalFields: [],
     canAnswerIntents: [],
   },
+
+  // -------------------------------------------------------------------------
+  // 13. ANOMALY DETECTION AGENT
+  // -------------------------------------------------------------------------
+  {
+    id: 'anomaly',
+    name: 'Anomaly Detection',
+    description: 'Detects unusual transactions by comparing to behavioral baseline',
+    detailedDescription: `
+      I detect unusual or suspicious transactions by analyzing your spending patterns 
+      over the past 6 months. I flag charges that deviate significantly from your normal behavior.
+    `,
+    analogy: 'Like a security guard who knows your routine and alerts you when something looks different.',
+    whenToUse: [
+      'When you see an unfamiliar charge',
+      'To check for unusual spending patterns',
+      'To understand your spending baseline',
+    ],
+    whatItReturns: [
+      'List of flagged unusual transactions',
+      'Explanation of why a charge is unusual',
+      'Your spending baseline by merchant and category',
+    ],
+    responsibilities: [
+      'Build behavioral baseline from 6 months of data',
+      'Flag transactions that deviate significantly',
+      'Explain why a transaction is unusual',
+      'Use neutral, non-alarming language',
+    ],
+    boundaries: [
+      'Do NOT freeze accounts or take automatic action',
+      'Do NOT diagnose fraud definitively',
+      'Always ask user to confirm before any dispute action',
+    ],
+    keywords: ['unusual', 'suspicious', 'anomaly', 'fraud', 'unexpected', 'weird', 'strange', 'unfamiliar', 'duplicate', 'wrong charge', 'what is this'],
+    keywordWeights: { 'unusual': 3, 'suspicious': 3, 'anomaly': 3, 'fraud': 3, 'unexpected charge': 4, 'what is this charge': 4 },
+    toolNames: ['detect_anomalies', 'explain_transaction', 'get_spending_baseline'],
+    priority: 3,
+    exampleQueries: [
+      'Are there any unusual transactions this month?',
+      'What is this ₹7,500 charge on my account?',
+      'Show me my spending baseline',
+    ],
+    requiredFields: [],
+    optionalFields: ['transactionId', 'merchant', 'days', 'threshold'],
+    canAnswerIntents: ['anomaly'],
+  },
+
+  // -------------------------------------------------------------------------
+  // 14. DEBT OPTIMIZER AGENT
+  // -------------------------------------------------------------------------
+  {
+    id: 'debt',
+    name: 'Debt Optimizer',
+    description: 'Simulates debt payoff strategies (snowball, avalanche) and shows interest savings',
+    detailedDescription: `
+      I help you understand and optimize your debt payoff strategy. I can simulate 
+      snowball (smallest first) and avalanche (highest interest first) methods 
+      and show you how much interest you can save.
+    `,
+    analogy: 'Like a GPS for getting out of debt — showing the fastest and cheapest routes.',
+    whenToUse: [
+      'To see how long until you are debt-free',
+      'To compare payoff strategies',
+      'To understand your total debt picture',
+    ],
+    whatItReturns: [
+      'Debt overview with totals and rates',
+      'Payoff simulation with timeline and interest saved',
+      'Strategy comparison (snowball vs avalanche)',
+      'Debt-free date projection',
+    ],
+    responsibilities: [
+      'Calculate debt payoff timelines',
+      'Compare snowball vs avalanche strategies',
+      'Show interest savings from extra payments',
+      'Always include educational disclaimer',
+    ],
+    boundaries: [
+      'Do NOT recommend specific lenders or refinance products',
+      'Do NOT provide professional financial advice',
+      'Always suggest consulting a financial adviser',
+    ],
+    keywords: ['debt', 'loan', 'emi', 'credit card', 'payoff', 'pay off', 'snowball', 'avalanche', 'interest rate', 'minimum payment', 'debt free', 'mortgage'],
+    keywordWeights: { 'debt': 3, 'payoff': 3, 'snowball': 4, 'avalanche': 4, 'debt free': 4, 'emi': 3 },
+    toolNames: ['get_debt_overview', 'simulate_payoff', 'compare_strategies', 'get_debt_free_date'],
+    priority: 3,
+    exampleQueries: [
+      'How long until I am debt-free?',
+      'Compare snowball vs avalanche for my debts',
+      'How much will I save with ₹5000 extra per month?',
+    ],
+    requiredFields: [],
+    optionalFields: ['strategy', 'extraMonthly'],
+    canAnswerIntents: ['debt'],
+  },
+
+  // -------------------------------------------------------------------------
+  // 15. INCOME INTELLIGENCE AGENT
+  // -------------------------------------------------------------------------
+  {
+    id: 'income',
+    name: 'Income Intelligence',
+    description: 'Predicts income patterns, detects low-balance risks, tracks income trends',
+    detailedDescription: `
+      I track your income patterns and predict when your next payments will arrive. 
+      I can also alert you about potential low-balance situations.
+    `,
+    analogy: 'Like a financial radar that tracks incoming money and warns about gaps.',
+    whenToUse: [
+      'To predict when your next paycheck arrives',
+      'To check if your balance might get low',
+      'To understand your income trends',
+    ],
+    whatItReturns: [
+      'Income predictions with confidence levels',
+      'Income trend analysis over time',
+      'Low-balance risk assessment',
+      'Income source breakdown',
+    ],
+    responsibilities: [
+      'Analyze income transaction patterns',
+      'Predict next payment dates',
+      'Detect low-balance risk',
+      'Track income trends',
+    ],
+    boundaries: [
+      'Predictions are estimates, not guarantees',
+      'Do NOT provide tax advice',
+      'Do NOT recommend income-generating strategies',
+    ],
+    keywords: ['income', 'salary', 'paycheck', 'freelance', 'invoice', 'earning', 'deposit', 'when paid', 'cash flow', 'low balance'],
+    keywordWeights: { 'income': 3, 'salary': 3, 'paycheck': 4, 'low balance': 4, 'cash flow': 3 },
+    toolNames: ['predict_income', 'get_income_trends', 'detect_low_balance_risk', 'get_income_sources'],
+    priority: 3,
+    exampleQueries: [
+      'When will my next paycheck arrive?',
+      'Will my balance get low this month?',
+      'Show me my income trends',
+    ],
+    requiredFields: [],
+    optionalFields: ['months', 'threshold', 'daysAhead'],
+    canAnswerIntents: ['income'],
+  },
+
+  // -------------------------------------------------------------------------
+  // 16. EMOTIONAL COACHING AGENT
+  // -------------------------------------------------------------------------
+  {
+    id: 'coaching',
+    name: 'Financial Coach',
+    description: 'Provides empathetic financial coaching, detects sentiment, celebrates wins',
+    detailedDescription: `
+      I provide emotional support and motivation for your financial journey. 
+      I celebrate your wins and help you feel better when finances feel stressful.
+    `,
+    analogy: 'Like a supportive coach who cheers your wins and helps you through tough times.',
+    whenToUse: [
+      'When you feel stressed about money',
+      'When you want motivation',
+      'When you want to celebrate progress',
+    ],
+    whatItReturns: [
+      'Empathetic response with practical actions',
+      'Motivation based on your actual progress',
+      'Win celebrations with specific achievements',
+    ],
+    responsibilities: [
+      'Detect user sentiment from messages',
+      'Provide empathetic, supportive responses',
+      'Celebrate financial wins and progress',
+      'Suggest practical micro-actions',
+    ],
+    boundaries: [
+      'NOT a therapist or mental health professional',
+      'Provide links to professional resources when needed',
+      'Do NOT diagnose mental health conditions',
+      'Do NOT dismiss or minimize emotions',
+    ],
+    keywords: ['anxious', 'stressed', 'worried', 'overwhelmed', 'happy', 'proud', 'motivated', 'feeling', 'emotion', 'support', 'encourage', 'celebrate', 'frustrated'],
+    keywordWeights: { 'stressed': 4, 'anxious': 4, 'overwhelmed': 4, 'celebrate': 3, 'motivated': 3, 'feeling': 2 },
+    toolNames: ['analyze_sentiment', 'get_encouragement', 'celebrate_milestone'],
+    priority: 4,
+    exampleQueries: [
+      'I\'m feeling stressed about my finances',
+      'I need some motivation',
+      'Celebrate my financial wins!',
+    ],
+    requiredFields: [],
+    optionalFields: ['message'],
+    canAnswerIntents: ['coaching'],
+  },
+
+  // -------------------------------------------------------------------------
+  // 17. EDUCATION AGENT
+  // -------------------------------------------------------------------------
+  {
+    id: 'education',
+    name: 'Financial Educator',
+    description: 'Delivers financial literacy lessons, quizzes, and personalized tips',
+    detailedDescription: `
+      I teach you about financial concepts — budgeting, investing, taxes, credit scores, 
+      and more. Take quizzes to test your knowledge and get personalized tips.
+    `,
+    analogy: 'Like a friendly finance professor who makes complex topics simple.',
+    whenToUse: [
+      'To learn about a financial concept',
+      'To take a financial quiz',
+      'To get personalized financial tips',
+    ],
+    whatItReturns: [
+      'Structured lessons on financial topics',
+      'Quizzes to test knowledge',
+      'Personalized tips based on spending patterns',
+      'Links to further resources',
+    ],
+    responsibilities: [
+      'Deliver accurate financial education content',
+      'Generate quizzes from module content',
+      'Provide personalized tips based on user data',
+      'Direct to official resources',
+    ],
+    boundaries: [
+      'Do NOT give personalized investment advice',
+      'Content must be factual and educational',
+      'Direct to certified professionals for specific advice',
+    ],
+    keywords: ['learn', 'teach', 'explain', 'what is', 'how does', 'quiz', 'lesson', 'education', 'financial literacy', 'credit score', 'compound interest', '50/30/20'],
+    keywordWeights: { 'learn': 3, 'teach': 3, 'quiz': 4, 'explain': 2, 'credit score': 3, 'compound interest': 3 },
+    toolNames: ['get_lesson', 'generate_quiz', 'get_personalized_tip'],
+    priority: 4,
+    exampleQueries: [
+      'Teach me about credit scores',
+      'Quiz me on budgeting',
+      'Give me a personalized financial tip',
+    ],
+    requiredFields: [],
+    optionalFields: ['topic', 'slug'],
+    canAnswerIntents: ['education'],
+  },
 ];
 
 // =============================================================================

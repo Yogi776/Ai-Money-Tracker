@@ -1,5 +1,6 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, StreakStatus, Milestone } from '@/lib/api';
 import {
@@ -7,7 +8,9 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
 } from '@/components/ui/dialog';
+import * as VisuallyHidden from '@radix-ui/react-visually-hidden';
 import { Button } from '@/components/ui/button';
 import {
   Flame,
@@ -19,6 +22,7 @@ import {
   RotateCcw,
   CheckCircle,
   Lock,
+  Clock,
 } from 'lucide-react';
 
 interface StreakModalProps {
@@ -50,10 +54,34 @@ export function StreakModal({ open, onOpenChange }: StreakModalProps) {
     },
   });
 
+  const [resetCountdown, setResetCountdown] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+
+    function calc() {
+      const now = new Date();
+      const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      const diff = tomorrow.getTime() - now.getTime();
+      const h = Math.floor(diff / (1000 * 60 * 60));
+      const m = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+      const s = Math.floor((diff % (1000 * 60)) / 1000);
+      setResetCountdown(
+        `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+      );
+    }
+    calc();
+    const id = setInterval(calc, 1000);
+    return () => clearInterval(id);
+  }, [open]);
+
   if (isLoading || !streakStatus) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-w-md">
+          <VisuallyHidden.Root>
+            <DialogTitle>Loading streak</DialogTitle>
+          </VisuallyHidden.Root>
           <div className="flex items-center justify-center py-12">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
           </div>
@@ -96,14 +124,41 @@ export function StreakModal({ open, onOpenChange }: StreakModalProps) {
             )}
           </div>
 
+          {/* Daily Reset Countdown */}
+          <div className="flex items-center justify-center gap-3 px-4 py-3 bg-muted/50 rounded-lg">
+            <Clock className="h-4 w-4 text-muted-foreground" />
+            <div className="text-center">
+              <p className="text-xs text-muted-foreground">Resets at midnight</p>
+              <p className="text-lg font-mono font-semibold tabular-nums tracking-wider">
+                {resetCountdown}
+              </p>
+            </div>
+          </div>
+
           {/* Expiry Warning */}
           {streakStatus.isExpiring && (
-            <div className="bg-yellow-100 dark:bg-yellow-900/30 border border-yellow-200 dark:border-yellow-800 rounded-lg p-4 text-center">
-              <Hourglass className="h-6 w-6 text-yellow-600 mx-auto mb-2 animate-bounce" />
-              <p className="font-medium text-yellow-800 dark:text-yellow-200">
-                Streak expiring in {streakStatus.hoursUntilExpiry}h!
+            <div className={`border rounded-lg p-4 text-center ${
+              streakStatus.hoursUntilExpiry < 6
+                ? 'bg-red-100 dark:bg-red-900/30 border-red-200 dark:border-red-800'
+                : 'bg-yellow-100 dark:bg-yellow-900/30 border-yellow-200 dark:border-yellow-800'
+            }`}>
+              <Hourglass className={`h-6 w-6 mx-auto mb-2 ${
+                streakStatus.hoursUntilExpiry < 6
+                  ? 'text-red-600 animate-bounce'
+                  : 'text-yellow-600'
+              }`} />
+              <p className={`font-medium ${
+                streakStatus.hoursUntilExpiry < 6
+                  ? 'text-red-800 dark:text-red-200'
+                  : 'text-yellow-800 dark:text-yellow-200'
+              }`}>
+                Streak expiring in {streakStatus.hoursUntilExpiry}h {streakStatus.minutesUntilExpiry ?? 0}m
               </p>
-              <p className="text-sm text-yellow-700 dark:text-yellow-300 mt-1">
+              <p className={`text-sm mt-1 ${
+                streakStatus.hoursUntilExpiry < 6
+                  ? 'text-red-700 dark:text-red-300'
+                  : 'text-yellow-700 dark:text-yellow-300'
+              }`}>
                 Add a transaction to keep your streak alive
               </p>
             </div>

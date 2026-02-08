@@ -99,8 +99,7 @@ export default function SignupPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
-      <Card className="w-full max-w-md">
+      <Card className="w-full">
         <CardHeader>
           <CardTitle>Create an account</CardTitle>
           <CardDescription>Get started with AI Money Tracker</CardDescription>
@@ -196,6 +195,5 @@ export default function SignupPage() {
           </CardFooter>
         </form>
       </Card>
-    </div>
   );
 }

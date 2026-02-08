@@ -489,6 +489,246 @@ class ApiClient {
   async getGamificationStats() {
     return this.request<{ stats: unknown }>('/api/v1/gamification/stats');
   }
+
+  // =========================================================================
+  // NOTIFICATIONS
+  // =========================================================================
+  async getNotifications(options?: { limit?: number; offset?: number; unreadOnly?: boolean }) {
+    const params = new URLSearchParams();
+    if (options?.limit) params.append('limit', String(options.limit));
+    if (options?.offset) params.append('offset', String(options.offset));
+    if (options?.unreadOnly) params.append('unreadOnly', 'true');
+    const query = params.toString();
+    return this.request<{ notifications: Notification[]; total: number; unreadCount: number }>(`/api/v1/notifications${query ? `?${query}` : ''}`);
+  }
+
+  async getUnreadNotificationCount() {
+    return this.request<{ count: number }>('/api/v1/notifications/unread-count');
+  }
+
+  async markNotificationRead(id: string) {
+    return this.request<{ message: string }>(`/api/v1/notifications/${id}/read`, { method: 'PATCH' });
+  }
+
+  async markAllNotificationsRead() {
+    return this.request<{ message: string }>('/api/v1/notifications/read-all', { method: 'POST' });
+  }
+
+  // =========================================================================
+  // DEBT TRACKING
+  // =========================================================================
+  async getDebts() {
+    return this.request<{ debts: DebtAccount[] }>('/api/v1/debt');
+  }
+
+  async getDebtOverview() {
+    return this.request<{ debts: DebtAccount[]; summary: DebtSummary }>('/api/v1/debt/overview');
+  }
+
+  async createDebt(data: CreateDebtInput) {
+    return this.request<{ debt: DebtAccount }>('/api/v1/debt', { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async updateDebt(id: string, data: Partial<CreateDebtInput>) {
+    return this.request<{ debt: DebtAccount }>(`/api/v1/debt/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
+  }
+
+  async deleteDebt(id: string) {
+    return this.request(`/api/v1/debt/${id}`, { method: 'DELETE' });
+  }
+
+  async simulatePayoff(strategy: 'snowball' | 'avalanche' | 'minimum', extraMonthly?: number) {
+    return this.request<{ simulation: PayoffSimulation }>('/api/v1/debt/simulate', {
+      method: 'POST', body: JSON.stringify({ strategy, extraMonthly }),
+    });
+  }
+
+  // =========================================================================
+  // CHALLENGES
+  // =========================================================================
+  async getChallenges(status?: string) {
+    const query = status ? `?status=${status}` : '';
+    return this.request<{ challenges: Challenge[] }>(`/api/v1/challenges${query}`);
+  }
+
+  async getChallengeSuggestions() {
+    return this.request<{ suggestions: ChallengeSuggestion[] }>('/api/v1/challenges/suggestions');
+  }
+
+  async createChallenge(data: CreateChallengeInput) {
+    return this.request<{ challenge: Challenge }>('/api/v1/challenges', { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async cancelChallenge(id: string) {
+    return this.request<{ message: string }>(`/api/v1/challenges/${id}/cancel`, { method: 'POST' });
+  }
+
+  async evaluateChallenges() {
+    return this.request<{ results: Array<{ id: string; status: string; progress: number }> }>('/api/v1/challenges/evaluate', { method: 'POST' });
+  }
+
+  // =========================================================================
+  // HOUSEHOLD / FAMILY
+  // =========================================================================
+  async getHousehold() {
+    return this.request<{ household: Household | null }>('/api/v1/household');
+  }
+
+  async createHousehold(name: string) {
+    return this.request<{ household: Household }>('/api/v1/household', { method: 'POST', body: JSON.stringify({ name }) });
+  }
+
+  async inviteToHousehold(householdId: string, email: string, role?: string) {
+    return this.request<{ invite: { token: string; expiresAt: string } }>(`/api/v1/household/${householdId}/invite`, {
+      method: 'POST', body: JSON.stringify({ email, role }),
+    });
+  }
+
+  async acceptHouseholdInvite(token: string) {
+    return this.request<{ household: Household }>('/api/v1/household/accept-invite', { method: 'POST', body: JSON.stringify({ token }) });
+  }
+
+  async removeHouseholdMember(householdId: string, memberId: string) {
+    return this.request<{ message: string }>(`/api/v1/household/${householdId}/members/${memberId}`, { method: 'DELETE' });
+  }
+
+  async createSharedBudget(householdId: string, data: { name: string; amountLimit: number; period?: string }) {
+    return this.request<{ budget: SharedBudget }>(`/api/v1/household/${householdId}/budgets`, { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async createSharedGoal(householdId: string, data: { name: string; targetAmount: number; deadline?: string }) {
+    return this.request<{ goal: SharedGoal }>(`/api/v1/household/${householdId}/goals`, { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async contributeToSharedGoal(householdId: string, goalId: string, amount: number) {
+    return this.request<{ goal: SharedGoal }>(`/api/v1/household/${householdId}/goals/${goalId}/contribute`, { method: 'POST', body: JSON.stringify({ amount }) });
+  }
+
+  // =========================================================================
+  // ONBOARDING
+  // =========================================================================
+  async getOnboardingProgress() {
+    return this.request<{ progress: OnboardingProgress }>('/api/v1/onboarding/progress');
+  }
+
+  async completeOnboardingStep(stepId: string) {
+    return this.request<{ progress: OnboardingProgress }>(`/api/v1/onboarding/complete/${stepId}`, { method: 'POST' });
+  }
+
+  async skipOnboarding() {
+    return this.request<{ message: string }>('/api/v1/onboarding/skip', { method: 'POST' });
+  }
+
+  // =========================================================================
+  // EDUCATION
+  // =========================================================================
+  async getEducationModules(filters?: { category?: string; difficulty?: string }) {
+    const params = new URLSearchParams();
+    if (filters?.category) params.append('category', filters.category);
+    if (filters?.difficulty) params.append('difficulty', filters.difficulty);
+    const query = params.toString();
+    return this.request<{ modules: EducationModule[] }>(`/api/v1/education/modules${query ? `?${query}` : ''}`);
+  }
+
+  async getEducationModule(slug: string) {
+    return this.request<{ module: EducationModule }>(`/api/v1/education/modules/${slug}`);
+  }
+
+  async getEducationProgress() {
+    return this.request<{ progress: UserEducationProgress[]; summary: EducationSummary }>('/api/v1/education/progress');
+  }
+
+  async updateEducationProgress(moduleId: string, data: { completed?: boolean; score?: number }) {
+    return this.request<{ progress: UserEducationProgress }>(`/api/v1/education/progress/${moduleId}`, { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  // =========================================================================
+  // MICRO-SAVINGS
+  // =========================================================================
+  async getMicroSavingsRules() {
+    return this.request<{ rules: MicroSavingsRule[]; totalSaved: number }>('/api/v1/micro-savings');
+  }
+
+  async createMicroSavingsRule(data: CreateMicroSavingsInput) {
+    return this.request<{ rule: MicroSavingsRule }>('/api/v1/micro-savings', { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async toggleMicroSavingsRule(id: string) {
+    return this.request<{ rule: MicroSavingsRule }>(`/api/v1/micro-savings/${id}/toggle`, { method: 'PATCH' });
+  }
+
+  async deleteMicroSavingsRule(id: string) {
+    return this.request(`/api/v1/micro-savings/${id}`, { method: 'DELETE' });
+  }
+
+  // =========================================================================
+  // REVIEWS
+  // =========================================================================
+  async getWeeklyReview() {
+    return this.request<{ review: WeeklyReview }>('/api/v1/reviews/weekly');
+  }
+
+  async getMonthlyReview() {
+    return this.request<{ review: MonthlyReview }>('/api/v1/reviews/monthly');
+  }
+
+  // =========================================================================
+  // PRIVACY MODE
+  // =========================================================================
+  async getPrivacyMode() {
+    return this.request<{ privacyMode: boolean }>('/api/v1/onboarding/privacy-mode');
+  }
+
+  async togglePrivacyMode(enabled: boolean) {
+    return this.request<{ privacyMode: boolean }>('/api/v1/onboarding/privacy-mode', {
+      method: 'POST',
+      body: JSON.stringify({ enabled }),
+    });
+  }
+
+  // =========================================================================
+  // USER PLAN
+  // =========================================================================
+  async getUserPlan() {
+    try {
+      return this.request<{ plan: { tier: string; startsAt: string; expiresAt: string | null } }>('/api/v1/onboarding/plan');
+    } catch {
+      return { plan: { tier: 'free', startsAt: new Date().toISOString(), expiresAt: null } };
+    }
+  }
+
+  // =========================================================================
+  // EXPENSE CHAT (Two-way conversational expense tracking)
+  // =========================================================================
+  async sendChatMessage(message: string) {
+    return this.request<ChatResponse>('/api/v1/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    });
+  }
+
+  async getChatDailySummary(date?: string) {
+    const query = date ? `?date=${date}` : '';
+    return this.request<ChatDailySummary>(`/api/v1/chat/daily${query}`);
+  }
+
+  async getChatState() {
+    return this.request<ChatStateResponse>('/api/v1/chat/state');
+  }
+
+  async getChatCategories() {
+    return this.request<{ categories: string[] }>('/api/v1/chat/categories');
+  }
+
+  async resetChat() {
+    return this.request<{ message: string; state: string }>('/api/v1/chat/reset', {
+      method: 'POST',
+    });
+  }
+
+  async getChatAnalytics() {
+    return this.request<DailyAnalytics>('/api/v1/chat/analytics');
+  }
 }
 
 export const api = new ApiClient(API_URL);
@@ -831,6 +1071,7 @@ export interface MilestoneProgress {
 
 export interface StreakStatus extends UserStreak {
   hoursUntilExpiry: number;
+  minutesUntilExpiry: number;
   isExpiring: boolean;
   hasExpired: boolean;
   milestone: MilestoneProgress | null;
@@ -856,4 +1097,302 @@ export interface UserBadge {
   badgeId: string;
   badge: Badge;
   earnedAt: string;
+}
+
+// =========================================================================
+// NEW FEATURE TYPES
+// =========================================================================
+
+export interface Notification {
+  id: string;
+  userId: string;
+  type: string;
+  title: string;
+  body: string;
+  data?: Record<string, unknown>;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface DebtAccount {
+  id: string;
+  name: string;
+  type: string;
+  principalAmount: number;
+  currentBalance: number;
+  interestRate: number;
+  minimumPayment: number;
+  dueDate: number | null;
+  startDate: string;
+  endDate: string | null;
+  isActive: boolean;
+}
+
+export interface DebtSummary {
+  totalDebts: number;
+  totalBalance: number;
+  totalMinPayment: number;
+  weightedAverageRate: number;
+}
+
+export interface CreateDebtInput {
+  name: string;
+  type: string;
+  principalAmount: number;
+  currentBalance: number;
+  interestRate: number;
+  minimumPayment: number;
+  dueDate?: number;
+  startDate: string;
+  endDate?: string;
+}
+
+export interface PayoffSimulation {
+  strategy: string;
+  months: number;
+  totalPaid: number;
+  totalInterest: number;
+  debtFreeDate: string;
+  monthlyBreakdown: Array<{
+    month: number;
+    debtName: string;
+    payment: number;
+    principal: number;
+    interest: number;
+    remainingBalance: number;
+  }>;
+}
+
+export interface Challenge {
+  id: string;
+  type: string;
+  title: string;
+  description: string | null;
+  targetAmount: number | null;
+  categoryId: string | null;
+  startDate: string;
+  endDate: string;
+  status: string;
+  progress: number;
+  createdAt: string;
+}
+
+export interface ChallengeSuggestion {
+  type: string;
+  title: string;
+  description: string;
+  categoryId: string;
+  targetAmount: number;
+  suggestedDays: number;
+}
+
+export interface CreateChallengeInput {
+  type: string;
+  title: string;
+  description?: string;
+  targetAmount?: number;
+  categoryId?: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface Household {
+  id: string;
+  name: string;
+  createdBy: string;
+  members: HouseholdMember[];
+  sharedBudgets: SharedBudget[];
+  sharedGoals: SharedGoal[];
+}
+
+export interface HouseholdMember {
+  id: string;
+  userId: string;
+  role: string;
+  user: { id: string; email: string };
+  joinedAt: string;
+}
+
+export interface SharedBudget {
+  id: string;
+  householdId: string;
+  name: string;
+  amountLimit: number;
+  period: string;
+  isActive: boolean;
+}
+
+export interface SharedGoal {
+  id: string;
+  householdId: string;
+  name: string;
+  targetAmount: number;
+  currentAmount: number;
+  deadline: string | null;
+  status: string;
+}
+
+export interface OnboardingProgress {
+  currentDay: number;
+  totalDays: number;
+  completedSteps: string[];
+  completedCount: number;
+  totalSteps: number;
+  progressPercentage: number;
+  nextStep: OnboardingStep | null;
+  availableSteps: Array<OnboardingStep & { completed: boolean }>;
+  isComplete: boolean;
+}
+
+export interface OnboardingStep {
+  id: string;
+  day: number;
+  title: string;
+  description: string;
+  action: string;
+  category: string;
+}
+
+export interface EducationModule {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  content: {
+    sections: Array<{ title: string; text: string }>;
+    quiz: Array<{ question: string; options: string[]; correct: number }>;
+  };
+  difficulty: string;
+  category: string;
+  orderIndex: number;
+}
+
+export interface UserEducationProgress {
+  id: string;
+  userId: string;
+  moduleId: string;
+  completed: boolean;
+  score: number | null;
+  completedAt: string | null;
+  module?: { slug: string; title: string; category: string };
+}
+
+export interface EducationSummary {
+  totalModules: number;
+  completed: number;
+  inProgress: number;
+  averageScore: number;
+  completionPercentage: number;
+}
+
+export interface MicroSavingsRule {
+  id: string;
+  type: string;
+  roundTo: number | null;
+  percentage: number | null;
+  fixedAmount: number | null;
+  goalId: string | null;
+  isActive: boolean;
+  totalSaved: number;
+}
+
+export interface CreateMicroSavingsInput {
+  type: 'round_up' | 'percentage' | 'fixed';
+  roundTo?: number;
+  percentage?: number;
+  fixedAmount?: number;
+  goalId?: string;
+}
+
+export interface WeeklyReview {
+  period: { start: string; end: string };
+  totalSpent: number;
+  totalIncome: number;
+  netSavings: number;
+  transactionCount: number;
+  topCategories: Array<{ name: string; amount: number }>;
+  comparison: {
+    previousWeekSpent: number;
+    changePercent: number;
+    direction: string;
+  };
+}
+
+export interface MonthlyReview {
+  month: string;
+  period: { start: string; end: string };
+  totalSpent: number;
+  totalIncome: number;
+  netSavings: number;
+  savingsRate: number;
+  transactionCount: number;
+  budgetPerformance: Array<{
+    category: string;
+    spent: number;
+    limit: number;
+    percentage: number;
+    status: string;
+  }>;
+  categoriesOverBudget: string[];
+  categoriesOnTrack: string[];
+}
+
+// Chat (Expense Tracker) types
+export interface ChatResponse {
+  reply: string;
+  data: {
+    type: 'confirmation' | 'summary' | 'saved' | 'error' | 'question' | 'correction';
+    entries?: Array<{ category: string; amount: number; note?: string; id?: string }>;
+    date?: string;
+    total?: number;
+    quickReplies?: string[];
+    suggestedCategories?: string[];
+  } | null;
+  state: 'IDLE' | 'COLLECTING_MISSING_FIELDS' | 'AWAITING_CONFIRMATION' | 'AWAITING_CORRECTION_CHOICE' | 'SAVED';
+}
+
+export interface ChatDailySummary {
+  date: string;
+  entries: Array<{
+    id: string;
+    category: string;
+    amount: number;
+    note: string | null;
+    paymentMethod: string | null;
+    createdAt: string;
+  }>;
+  total: number;
+  count: number;
+}
+
+export interface ChatStateResponse {
+  state: string;
+  pendingEntries: Array<{
+    category?: string;
+    amount?: number;
+    note?: string;
+    isApprox: boolean;
+    missingFields: string[];
+  }>;
+  pendingDate: string | null;
+}
+
+export interface DailyAnalytics {
+  today: {
+    total: number;
+    count: number;
+    categories: Array<{ name: string; amount: number; count: number }>;
+  };
+  comparison: {
+    vsYesterday: number | null;
+    vsDailyAverage: number | null;
+  };
+  budgetProgress: Array<{
+    categoryName: string;
+    spent: number;
+    limit: number;
+    percentage: number;
+  }>;
+  aiInsight: string | null;
 }

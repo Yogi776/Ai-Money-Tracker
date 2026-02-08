@@ -34,6 +34,13 @@ export {
 } from './subscription-agent.constants.js';
 export { adminAgent, AdminAgent } from './admin-agent.js';
 export * from './admin-agent.schema.js';
+
+// New Feature Agents
+export { anomalyAgent, AnomalyAgent } from './anomaly-agent.js';
+export { debtAgent, DebtAgent } from './debt-agent.js';
+export { incomeAgent, IncomeAgent } from './income-agent.js';
+export { coachingAgent, CoachingAgent } from './coaching-agent.js';
+export { educationAgent, EducationAgent } from './education-agent.js';
 // Export admin constants with prefix to avoid conflicts
 export {
   LANGUAGE_SCRIPT_PATTERNS,

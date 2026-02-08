@@ -9,6 +9,12 @@ import { advisorAgent } from './agents/advisor-agent.js';
 import { benchmarkAgent } from './agents/benchmark-agent.js';
 import { investmentAgent } from './agents/investment-agent.js';
 import { subscriptionAgent } from './agents/subscription-agent.js';
+import { anomalyAgent } from './agents/anomaly-agent.js';
+import { debtAgent } from './agents/debt-agent.js';
+import { incomeAgent } from './agents/income-agent.js';
+import { coachingAgent } from './agents/coaching-agent.js';
+import { educationAgent } from './agents/education-agent.js';
+import { expenseAgent } from './expense-tracker/expense-agent.js';
 import { ForecastAnalysis } from '../forecast/forecast.schema.js';
 import { openaiService, AIModelId, AVAILABLE_MODELS } from '../../services/openai.service.js';
 import { smartErrorHandler } from './services/error-handler.js';
@@ -133,6 +139,24 @@ export class AssistantOrchestrator {
       
       case 'subscription':
         return this.handleSubscriptionQuery(userId, query);
+      
+      case 'anomaly':
+        return this.handleAnomalyQuery(userId, query);
+      
+      case 'debt':
+        return this.handleDebtQuery(userId, query);
+      
+      case 'income':
+        return this.handleIncomeQuery(userId, query);
+      
+      case 'coaching':
+        return this.handleCoachingQuery(userId, query);
+      
+      case 'education':
+        return this.handleEducationQuery(userId, query);
+
+      case 'expense_tracking':
+        return this.handleExpenseTrackingQuery(userId, query);
       
       default:
         // Check confidence - if too low, show help
@@ -1405,6 +1429,208 @@ Tell me your monthly investment amount and I'll provide:
     response += `_${result.disclaimer}_\n`;
     
     return response;
+  }
+
+  // =========================================================================
+  // NEW AGENT HANDLERS
+  // =========================================================================
+
+  private async handleAnomalyQuery(
+    userId: string,
+    _query: string
+  ): Promise<OrchestratorResponse> {
+    try {
+      const result = await anomalyAgent.query(userId, {
+        type: 'detect_anomalies',
+        params: { days: 30, threshold: 2 },
+      });
+      return {
+        text: result.message,
+        data: { type: 'anomaly_detection', ...result.data as object },
+        suggestions: [
+          'Show me my spending baseline',
+          'Explain the unusual charges',
+          'Check the last 7 days for anomalies',
+        ],
+      };
+    } catch (error) {
+      const errorResponse = smartErrorHandler.handleError(error, { queryType: 'anomaly' });
+      return { text: `${errorResponse.userMessage}\n\n${errorResponse.suggestion}`, data: null, suggestions: errorResponse.alternativeQueries };
+    }
+  }
+
+  private async handleDebtQuery(
+    userId: string,
+    query: string
+  ): Promise<OrchestratorResponse> {
+    try {
+      const lq = query.toLowerCase();
+      let intentType: 'debt_overview' | 'payoff_simulation' | 'compare_strategies' | 'debt_free_date' = 'debt_overview';
+      const params: Record<string, unknown> = {};
+
+      if (lq.includes('compare') || lq.includes('snowball') || lq.includes('avalanche')) {
+        intentType = 'compare_strategies';
+      } else if (lq.includes('payoff') || lq.includes('pay off') || lq.includes('simulation')) {
+        intentType = 'payoff_simulation';
+      } else if (lq.includes('debt free') || lq.includes('when')) {
+        intentType = 'debt_free_date';
+      }
+
+      // Extract extra monthly amount
+      const amountMatch = query.match(/(\d[\d,]*)/);
+      if (amountMatch && intentType !== 'debt_overview') {
+        params.extraMonthly = parseFloat(amountMatch[1].replace(/,/g, ''));
+      }
+
+      const result = await debtAgent.query(userId, { type: intentType, params });
+      return {
+        text: result.message,
+        data: { type: 'debt_analysis', ...result.data as object },
+        suggestions: [
+          'Compare snowball vs avalanche strategies',
+          'When will I be debt-free?',
+          'What if I pay ₹5000 extra per month?',
+        ],
+      };
+    } catch (error) {
+      const errorResponse = smartErrorHandler.handleError(error, { queryType: 'debt' });
+      return { text: `${errorResponse.userMessage}\n\n${errorResponse.suggestion}`, data: null, suggestions: errorResponse.alternativeQueries };
+    }
+  }
+
+  private async handleIncomeQuery(
+    userId: string,
+    query: string
+  ): Promise<OrchestratorResponse> {
+    try {
+      const lq = query.toLowerCase();
+      let intentType: 'income_prediction' | 'income_trend' | 'low_balance_risk' | 'income_sources' = 'income_prediction';
+
+      if (lq.includes('trend') || lq.includes('over time') || lq.includes('history')) {
+        intentType = 'income_trend';
+      } else if (lq.includes('low') || lq.includes('balance') || lq.includes('risk') || lq.includes('run out')) {
+        intentType = 'low_balance_risk';
+      } else if (lq.includes('source') || lq.includes('breakdown') || lq.includes('where')) {
+        intentType = 'income_sources';
+      }
+
+      const result = await incomeAgent.query(userId, { type: intentType, params: {} });
+      return {
+        text: result.message,
+        data: { type: 'income_analysis', ...result.data as object },
+        suggestions: [
+          'When will my next income arrive?',
+          'Will my balance get low soon?',
+          'Show my income sources breakdown',
+        ],
+      };
+    } catch (error) {
+      const errorResponse = smartErrorHandler.handleError(error, { queryType: 'income' });
+      return { text: `${errorResponse.userMessage}\n\n${errorResponse.suggestion}`, data: null, suggestions: errorResponse.alternativeQueries };
+    }
+  }
+
+  private async handleCoachingQuery(
+    userId: string,
+    query: string
+  ): Promise<OrchestratorResponse> {
+    try {
+      const lq = query.toLowerCase();
+      let intentType: 'emotional_support' | 'motivation' | 'celebrate_win' = 'emotional_support';
+
+      if (lq.includes('motivat') || lq.includes('encourage')) {
+        intentType = 'motivation';
+      } else if (lq.includes('celebrate') || lq.includes('win') || lq.includes('proud') || lq.includes('progress')) {
+        intentType = 'celebrate_win';
+      }
+
+      const result = await coachingAgent.query(userId, { type: intentType, params: { message: query } });
+      return {
+        text: result.message,
+        data: { type: 'coaching', ...result.data as object },
+        suggestions: [
+          'Give me some motivation',
+          'Celebrate my financial wins!',
+          'I need help feeling better about my finances',
+        ],
+      };
+    } catch (error) {
+      const errorResponse = smartErrorHandler.handleError(error, { queryType: 'coaching' });
+      return { text: `${errorResponse.userMessage}\n\n${errorResponse.suggestion}`, data: null, suggestions: errorResponse.alternativeQueries };
+    }
+  }
+
+  private async handleEducationQuery(
+    userId: string,
+    query: string
+  ): Promise<OrchestratorResponse> {
+    try {
+      const lq = query.toLowerCase();
+      let intentType: 'learn_topic' | 'take_quiz' | 'get_tip' = 'learn_topic';
+      const params: Record<string, unknown> = {};
+
+      if (lq.includes('quiz') || lq.includes('test')) {
+        intentType = 'take_quiz';
+      } else if (lq.includes('tip') || lq.includes('suggestion') || lq.includes('advice')) {
+        intentType = 'get_tip';
+      }
+
+      // Extract topic from query
+      const topicPatterns = [
+        /(?:about|on|learn|teach|explain)\s+(.+?)(?:\?|$)/i,
+        /what is (.+?)(?:\?|$)/i,
+        /how does (.+?) work/i,
+      ];
+      for (const pattern of topicPatterns) {
+        const match = query.match(pattern);
+        if (match) {
+          params.topic = match[1].trim();
+          break;
+        }
+      }
+
+      const result = await educationAgent.query(userId, { type: intentType, params });
+      return {
+        text: result.message,
+        data: { type: 'education', ...result.data as object },
+        suggestions: [
+          'Teach me about compound interest',
+          'Quiz me on budgeting',
+          'Give me a personalized financial tip',
+        ],
+      };
+    } catch (error) {
+      const errorResponse = smartErrorHandler.handleError(error, { queryType: 'education' });
+      return { text: `${errorResponse.userMessage}\n\n${errorResponse.suggestion}`, data: null, suggestions: errorResponse.alternativeQueries };
+    }
+  }
+
+  /**
+   * Handle expense tracking queries via the two-way conversational agent.
+   */
+  private async handleExpenseTrackingQuery(
+    userId: string,
+    query: string
+  ): Promise<OrchestratorResponse> {
+    try {
+      const result = await expenseAgent.processMessage(userId, query);
+      return {
+        text: result.text,
+        data: {
+          type: 'expense_tracking',
+          conversationState: result.state,
+          ...result.data,
+        },
+        suggestions: result.data?.quickReplies || [
+          'Add expense',
+          'Show today\'s expenses',
+          'Log lunch 200 and coffee 50',
+        ],
+      };
+    } catch (error) {
+      const errorResponse = smartErrorHandler.handleError(error, { queryType: 'expense_tracking' });
+      return { text: `${errorResponse.userMessage}\n\n${errorResponse.suggestion}`, data: null, suggestions: errorResponse.alternativeQueries };
+    }
   }
 }
 

@@ -6,6 +6,16 @@ import { api, Message, Conversation, AIModel, AIModelInfo, AssistantResponse } f
 import { formatCurrency } from '@/lib/utils';
 import { queryKeys } from '@/lib/query-keys';
 import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { 
   Send, 
   Plus, 
@@ -1147,6 +1157,7 @@ export default function AssistantPage() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   // Lock state to prevent UI interactions during message processing
   const [pendingConversationId, setPendingConversationId] = useState<string | null>(null);
+  const [showDeleteAllDialog, setShowDeleteAllDialog] = useState(false);
   // Error handling states
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
@@ -1423,7 +1434,6 @@ export default function AssistantPage() {
         sendMessageMutation.mutate({ text: savedInput, conversationId: newConversationId });
         return;
       } catch (error) {
-        console.error('Failed to create conversation:', error);
         setIsGenerating(false);
         pendingRequestConversationRef.current = null;
         setPendingConversationId(null);
@@ -1647,9 +1657,7 @@ export default function AssistantPage() {
               <button
                 onClick={() => {
                   if (pendingConversationId) return; // Block during processing
-                  if (confirm('Delete all conversations?')) {
-                    deleteAllConversationsMutation.mutate();
-                  }
+                  setShowDeleteAllDialog(true);
                 }}
                 disabled={!!pendingConversationId || deleteAllConversationsMutation.isPending}
                 className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-red-600 transition-colors ${
@@ -2004,6 +2012,30 @@ export default function AssistantPage() {
           </div>
         </div>
       </div>
+
+      {/* Delete All Conversations Confirmation Dialog */}
+      <AlertDialog open={showDeleteAllDialog} onOpenChange={setShowDeleteAllDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete all conversations?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete all your conversations. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 text-white hover:bg-red-700"
+              onClick={() => {
+                deleteAllConversationsMutation.mutate();
+                setShowDeleteAllDialog(false);
+              }}
+            >
+              Delete All
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

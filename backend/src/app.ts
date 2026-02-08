@@ -22,6 +22,15 @@ import { searchRoutes } from './modules/search/search.routes.js';
 import { assistantRoutes } from './modules/assistant/assistant.routes.js';
 import budgetsRoutes from './modules/budgets/budgets.routes.js';
 import gamificationRoutes from './modules/gamification/gamification.routes.js';
+import notificationsRoutes from './modules/notifications/notifications.routes.js';
+import debtRoutes from './modules/debt/debt.routes.js';
+import challengesRoutes from './modules/challenges/challenges.routes.js';
+import householdRoutes from './modules/household/household.routes.js';
+import onboardingRoutes from './modules/onboarding/onboarding.routes.js';
+import educationRoutes from './modules/education/education.routes.js';
+import microSavingsRoutes from './modules/micro-savings/micro-savings.routes.js';
+import reviewsRoutes from './modules/notifications/reviews.routes.js';
+import chatRoutes from './modules/assistant/expense-tracker/chat.routes.js';
 
 export function createApp(): Express {
   const app = express();
@@ -163,6 +172,15 @@ export function createApp(): Express {
   app.use('/api/v1/assistant', assistantRoutes);
   app.use('/api/v1/budgets', budgetsRoutes);
   app.use('/api/v1/gamification', gamificationRoutes);
+  app.use('/api/v1/notifications', notificationsRoutes);
+  app.use('/api/v1/debt', debtRoutes);
+  app.use('/api/v1/challenges', challengesRoutes);
+  app.use('/api/v1/household', householdRoutes);
+  app.use('/api/v1/onboarding', onboardingRoutes);
+  app.use('/api/v1/education', educationRoutes);
+  app.use('/api/v1/micro-savings', microSavingsRoutes);
+  app.use('/api/v1/reviews', reviewsRoutes);
+  app.use('/api/v1/chat', chatRoutes);
 
   // 404 handler
   app.use(notFoundHandler);

@@ -21,19 +21,50 @@ import {
   Plus,
   Wallet,
   Flame,
-  Hourglass
+  Hourglass,
+  Trophy,
+  Users,
+  GraduationCap,
+  CreditCard,
+  BarChart3,
+  Settings,
+  Zap
 } from 'lucide-react';
 import { QuickAddModal } from '@/components/quick-add-modal';
 import { OnboardingTour } from '@/components/onboarding-tour';
 import { StreakModal } from '@/components/streak-modal';
+import { NotificationBell } from '@/components/notifications/notification-bell';
+import { ThemeToggle } from '@/components/theme-toggle';
 
-const navItems = [
-  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/transactions', label: 'Daily Expense', icon: Receipt },
-  { href: '/budgets', label: 'Budgets', icon: Wallet },
-  { href: '/recurring', label: 'Recurring', icon: Calendar },
-  { href: '/search', label: 'Search', icon: Search },
-  { href: '/assistant', label: 'AI Assistant', icon: MessageSquare },
+const navGroups = [
+  {
+    label: 'Core',
+    items: [
+      { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { href: '/smart-tracker', label: 'Smart Tracker', icon: Zap },
+      { href: '/transactions', label: 'Daily Expense', icon: Receipt },
+      { href: '/budgets', label: 'Budgets', icon: Wallet },
+      { href: '/recurring', label: 'Recurring', icon: Calendar },
+    ],
+  },
+  {
+    label: 'Insights',
+    items: [
+      { href: '/reviews', label: 'Reviews', icon: BarChart3 },
+      { href: '/assistant', label: 'AI Assistant', icon: MessageSquare },
+      { href: '/search', label: 'Search', icon: Search },
+    ],
+  },
+  {
+    label: 'More',
+    items: [
+      { href: '/debt', label: 'Debt Tracker', icon: CreditCard },
+      { href: '/challenges', label: 'Challenges', icon: Trophy },
+      { href: '/learn', label: 'Learn', icon: GraduationCap },
+      { href: '/family', label: 'Family', icon: Users },
+      { href: '/settings', label: 'Settings', icon: Settings },
+    ],
+  },
 ];
 
 export default function DashboardLayout({
@@ -89,6 +120,8 @@ export default function DashboardLayout({
           <button
             className="lg:hidden p-2 hover:bg-accent rounded-md"
             onClick={() => setSidebarOpen(!sidebarOpen)}
+            aria-label={sidebarOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={sidebarOpen}
           >
             {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
@@ -108,12 +141,12 @@ export default function DashboardLayout({
                   : 'bg-muted/50'
               }`}
             >
-              <Flame className={`h-4 w-4 ${streakData.currentStreak > 0 ? 'text-orange-500' : 'text-muted-foreground'}`} />
-              <span className={`font-bold text-sm ${streakData.currentStreak > 0 ? 'text-orange-600' : 'text-muted-foreground'}`}>
+              <Flame className={`h-4 w-4 ${streakData.currentStreak > 0 ? 'text-warning' : 'text-muted-foreground'}`} />
+              <span className={`font-bold text-sm ${streakData.currentStreak > 0 ? 'text-warning' : 'text-muted-foreground'}`}>
                 {streakData.currentStreak}
               </span>
               {streakData.isExpiring && (
-                <Hourglass className="h-3.5 w-3.5 text-yellow-500 animate-pulse" />
+                <Hourglass className="h-3.5 w-3.5 text-warning animate-pulse" />
               )}
               {streakData.milestone?.current?.special && (
                 <span className="text-xs">{streakData.milestone.current.icon}</span>
@@ -125,11 +158,17 @@ export default function DashboardLayout({
           )}
         </div>
 
-        {/* Right: User Menu */}
-        <div className="relative">
+        {/* Right: Notifications + User Menu */}
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <NotificationBell />
+          <div className="relative">
           <button
             onClick={() => setUserMenuOpen(!userMenuOpen)}
             className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-accent transition-colors"
+            aria-label="User menu"
+            aria-expanded={userMenuOpen}
+            aria-haspopup="true"
           >
             <div className="w-8 h-8 bg-primary/10 rounded-full flex items-center justify-center">
               <User size={16} className="text-primary" />
@@ -163,6 +202,7 @@ export default function DashboardLayout({
             </>
           )}
         </div>
+        </div>
       </header>
 
       <div className="flex flex-1 pt-14">
@@ -173,25 +213,36 @@ export default function DashboardLayout({
           }`}
         >
           <div className="flex flex-col h-full">
-            <nav className="flex-1 px-4 py-4">
-              <ul className="space-y-1">
-                {navItems.map((item) => (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
-                        pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href))
-                          ? 'bg-primary text-primary-foreground font-medium'
-                          : 'hover:bg-accent'
-                      }`}
-                      onClick={() => setSidebarOpen(false)}
-                    >
-                      <item.icon size={20} />
-                      <span>{item.label}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+            <nav className="flex-1 px-4 py-4 overflow-y-auto scrollbar-thin" aria-label="Main navigation">
+              {navGroups.map((group, groupIdx) => (
+                <div key={group.label} className={groupIdx > 0 ? 'mt-4' : ''}>
+                  <p className="px-3 mb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                    {group.label}
+                  </p>
+                  <ul className="space-y-0.5">
+                    {group.items.map((item) => {
+                      const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href));
+                      return (
+                      <li key={item.href}>
+                        <Link
+                          href={item.href}
+                          className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
+                            isActive
+                              ? 'bg-primary text-primary-foreground font-medium'
+                              : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+                          }`}
+                          aria-current={isActive ? 'page' : undefined}
+                          onClick={() => setSidebarOpen(false)}
+                        >
+                          <item.icon size={18} />
+                          <span>{item.label}</span>
+                        </Link>
+                      </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
             </nav>
           </div>
         </aside>

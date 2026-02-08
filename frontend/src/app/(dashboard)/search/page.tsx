@@ -1524,7 +1524,13 @@ export default function SearchPage() {
               </div>
             )}
 
-            {isLoading ? (
+            {searchError ? (
+              <div className="text-center py-8 text-destructive">
+                <AlertTriangle className="h-12 w-12 mx-auto mb-3 opacity-70" />
+                <p className="font-medium">Search failed</p>
+                <p className="text-sm mt-1 text-muted-foreground">Something went wrong. Please try again.</p>
+              </div>
+            ) : isLoading ? (
               <div className="text-center py-8">
                 <div className="animate-pulse text-muted-foreground">Searching...</div>
               </div>

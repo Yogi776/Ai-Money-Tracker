@@ -1,6 +1,7 @@
 import * as cron from 'node-cron';
 import { prisma } from '../config/database.js';
 import { recurringService } from '../modules/recurring/recurring.service.js';
+import { notificationTriggers } from '../modules/notifications/notifications.triggers.js';
 import { logger } from '../utils/logger.js';
 
 type ScheduledTask = ReturnType<typeof cron.schedule>;
@@ -37,6 +38,21 @@ class SchedulerService {
     this.scheduleJob('recurring-morning', '0 6 * * *', async () => {
       logger.info('Running morning recurring rules check...');
       await this.processAllDueRecurringRules();
+    });
+
+    // Daily at 8 AM: Send upcoming bill reminders (bills due within 3 days)
+    this.scheduleJob('bill-reminders', '0 8 * * *', async () => {
+      await this.sendBillReminders();
+    });
+
+    // Weekly on Mondays at 9 AM: Send weekly review notifications
+    this.scheduleJob('weekly-review', '0 9 * * 1', async () => {
+      await this.sendWeeklyReviewNotifications();
+    });
+
+    // Monthly on the 1st at 9 AM: Send monthly review notifications
+    this.scheduleJob('monthly-review', '0 9 1 * *', async () => {
+      await this.sendMonthlyReviewNotifications();
     });
 
     this.isRunning = true;
@@ -187,6 +203,128 @@ class SchedulerService {
       throw error;
     } finally {
       this.isProcessing = false;
+    }
+  }
+
+  /**
+   * Send bill reminders for recurring rules due within 3 days
+   */
+  private async sendBillReminders(): Promise<void> {
+    const now = new Date();
+    const threeDaysFromNow = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
+
+    try {
+      const upcomingBills = await prisma.recurringRule.findMany({
+        where: {
+          isActive: true,
+          type: 'expense',
+          nextRunAt: {
+            gte: now,
+            lte: threeDaysFromNow,
+          },
+        },
+      });
+
+      for (const bill of upcomingBills) {
+        await notificationTriggers.billReminder(bill.userId, {
+          recurringRuleId: bill.id,
+          name: bill.name || 'Recurring bill',
+          amount: Number(bill.amount),
+          dueDate: bill.nextRunAt.toLocaleDateString('en-IN'),
+        });
+      }
+
+      logger.info({ count: upcomingBills.length }, 'Sent bill reminders');
+    } catch (error) {
+      logger.error({ error }, 'Failed to send bill reminders');
+    }
+  }
+
+  /**
+   * Send weekly review notifications to all users with transactions
+   */
+  private async sendWeeklyReviewNotifications(): Promise<void> {
+    const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
+    try {
+      // Find users with transactions this week
+      const activeUsers = await prisma.transaction.findMany({
+        where: { occurredAt: { gte: oneWeekAgo } },
+        select: { userId: true },
+        distinct: ['userId'],
+      });
+
+      for (const { userId } of activeUsers) {
+        const [expenses, income] = await Promise.all([
+          prisma.transaction.aggregate({
+            where: { userId, type: 'expense', occurredAt: { gte: oneWeekAgo } },
+            _sum: { amount: true },
+          }),
+          prisma.transaction.aggregate({
+            where: { userId, type: 'income', occurredAt: { gte: oneWeekAgo } },
+            _sum: { amount: true },
+          }),
+        ]);
+
+        const totalSpent = Number(expenses._sum.amount || 0);
+        const totalIncome = Number(income._sum.amount || 0);
+
+        await notificationTriggers.weeklyReview(userId, {
+          totalSpent,
+          totalIncome,
+          netSavings: totalIncome - totalSpent,
+          topCategory: 'Check your review',
+          budgetsOnTrack: 0,
+          budgetsOverBudget: 0,
+        });
+      }
+
+      logger.info({ users: activeUsers.length }, 'Sent weekly review notifications');
+    } catch (error) {
+      logger.error({ error }, 'Failed to send weekly review notifications');
+    }
+  }
+
+  /**
+   * Send monthly review notifications
+   */
+  private async sendMonthlyReviewNotifications(): Promise<void> {
+    const now = new Date();
+    const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0);
+    const monthName = lastMonthStart.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+
+    try {
+      const activeUsers = await prisma.transaction.findMany({
+        where: { occurredAt: { gte: lastMonthStart, lte: lastMonthEnd } },
+        select: { userId: true },
+        distinct: ['userId'],
+      });
+
+      for (const { userId } of activeUsers) {
+        const [expenses, income] = await Promise.all([
+          prisma.transaction.aggregate({
+            where: { userId, type: 'expense', occurredAt: { gte: lastMonthStart, lte: lastMonthEnd } },
+            _sum: { amount: true },
+          }),
+          prisma.transaction.aggregate({
+            where: { userId, type: 'income', occurredAt: { gte: lastMonthStart, lte: lastMonthEnd } },
+            _sum: { amount: true },
+          }),
+        ]);
+
+        await notificationTriggers.monthlyReview(userId, {
+          month: monthName,
+          totalSpent: Number(expenses._sum.amount || 0),
+          totalIncome: Number(income._sum.amount || 0),
+          categoriesOverBudget: [],
+          categoriesUnderBudget: [],
+        });
+      }
+
+      logger.info({ users: activeUsers.length }, 'Sent monthly review notifications');
+    } catch (error) {
+      logger.error({ error }, 'Failed to send monthly review notifications');
     }
   }
 

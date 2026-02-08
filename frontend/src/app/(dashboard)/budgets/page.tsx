@@ -26,6 +26,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Plus, Wallet, AlertTriangle, TrendingUp, CheckCircle } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
+import { ErrorState } from '@/components/ui/error-state';
 
 const PERIOD_OPTIONS: { id: BudgetPeriod; label: string }[] = [
   { id: 'weekly', label: 'Weekly' },
@@ -54,8 +56,9 @@ export default function BudgetsPage() {
   const [errors, setErrors] = useState<{ categoryId?: string; amountLimit?: string }>({});
 
   const queryClient = useQueryClient();
+  const { toast } = useToast();
 
-  const { data: budgetsData, isLoading } = useQuery({
+  const { data: budgetsData, isLoading, error, refetch } = useQuery({
     queryKey: ['budgets'],
     queryFn: () => api.getBudgets(),
   });
@@ -84,9 +87,11 @@ export default function BudgetsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['budgets'] });
       resetForm();
+      toast({ title: 'Budget created' });
     },
     onError: (error: any) => {
       setErrors({ amountLimit: error.message || 'Failed to create budget' });
+      toast({ title: 'Error', description: 'Failed to create budget', variant: 'destructive' });
     },
   });
 
@@ -100,9 +105,11 @@ export default function BudgetsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['budgets'] });
       resetForm();
+      toast({ title: 'Budget updated' });
     },
     onError: (error: any) => {
       setErrors({ amountLimit: error.message || 'Failed to update budget' });
+      toast({ title: 'Error', description: 'Failed to update budget', variant: 'destructive' });
     },
   });
 
@@ -111,6 +118,10 @@ export default function BudgetsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['budgets'] });
       setDeletingBudget(null);
+      toast({ title: 'Budget deleted' });
+    },
+    onError: () => {
+      toast({ title: 'Error', description: 'Failed to delete budget', variant: 'destructive' });
     },
   });
 
@@ -165,6 +176,8 @@ export default function BudgetsPage() {
   const overBudgetCount = budgets.filter((b: Budget) => b.isOverBudget).length;
   const nearLimitCount = budgets.filter((b: Budget) => b.isNearLimit && !b.isOverBudget).length;
   const onTrackCount = budgets.filter((b: Budget) => !b.isOverBudget && !b.isNearLimit).length;
+
+  if (error) return <ErrorState message="Failed to load budgets" onRetry={() => refetch()} />;
 
   return (
     <div className="space-y-6">

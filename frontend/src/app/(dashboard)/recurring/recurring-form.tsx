@@ -263,9 +263,7 @@ export function RecurringForm({
           setNewCategoryName('');
         }
       } else {
-        // Log error for debugging but don't crash the UI
-        console.error('Failed to create category:', error);
-        // Could add a toast notification here in production
+        // Silently handle - UI won't crash, user can retry
       }
     }
   };

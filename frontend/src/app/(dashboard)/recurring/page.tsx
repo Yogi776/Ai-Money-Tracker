@@ -26,11 +26,14 @@ import {
   CheckCircle2
 } from 'lucide-react';
 
+import { useToast } from '@/hooks/use-toast';
+
 type StatusFilter = 'all' | 'active' | 'paused';
 type TypeFilter = 'all' | 'income' | 'expense';
 
 export default function RecurringPage() {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   
   // State
   const [showForm, setShowForm] = useState(false);
@@ -114,6 +117,10 @@ export default function RecurringPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.recurring.all });
       setShowForm(false);
+      toast({ title: 'Recurring rule created' });
+    },
+    onError: () => {
+      toast({ title: 'Error', description: 'Failed to create rule', variant: 'destructive' });
     },
   });
 
@@ -124,6 +131,10 @@ export default function RecurringPage() {
       queryClient.invalidateQueries({ queryKey: queryKeys.recurring.all });
       setEditingRule(null);
       setShowForm(false);
+      toast({ title: 'Recurring rule updated' });
+    },
+    onError: () => {
+      toast({ title: 'Error', description: 'Failed to update rule', variant: 'destructive' });
     },
   });
 
@@ -132,17 +143,33 @@ export default function RecurringPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.recurring.all });
       setDeleteRule(null);
+      toast({ title: 'Recurring rule deleted' });
+    },
+    onError: () => {
+      toast({ title: 'Error', description: 'Failed to delete rule', variant: 'destructive' });
     },
   });
 
   const pauseMutation = useMutation({
     mutationFn: (id: string) => api.pauseRecurringRule(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.recurring.all }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.recurring.all });
+      toast({ title: 'Rule paused' });
+    },
+    onError: () => {
+      toast({ title: 'Error', description: 'Failed to pause rule', variant: 'destructive' });
+    },
   });
 
   const resumeMutation = useMutation({
     mutationFn: (id: string) => api.resumeRecurringRule(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.recurring.all }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.recurring.all });
+      toast({ title: 'Rule resumed' });
+    },
+    onError: () => {
+      toast({ title: 'Error', description: 'Failed to resume rule', variant: 'destructive' });
+    },
   });
 
   const runDueMutation = useMutation({
@@ -150,6 +177,10 @@ export default function RecurringPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.recurring.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.transactions.all });
+      toast({ title: 'Due transactions processed' });
+    },
+    onError: () => {
+      toast({ title: 'Error', description: 'Failed to process due transactions', variant: 'destructive' });
     },
   });
 
@@ -200,9 +231,9 @@ export default function RecurringPage() {
 
       {/* Error banner */}
       {rulesError && (
-        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4 flex items-center gap-3">
-          <AlertCircle className="h-5 w-5 text-red-500 shrink-0" />
-          <p className="text-sm text-red-700 dark:text-red-400">
+        <div className="bg-destructive/10 dark:bg-destructive/20 border border-red-200 dark:border-red-800 rounded-lg p-4 flex items-center gap-3">
+          <AlertCircle className="h-5 w-5 text-destructive shrink-0" />
+          <p className="text-sm text-destructive dark:text-red-400">
             Failed to load recurring rules. Please refresh the page or try again later.
           </p>
         </div>
@@ -251,11 +282,11 @@ export default function RecurringPage() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-muted-foreground">Monthly Income</p>
-                <p className="text-2xl font-bold text-green-600">
+                <p className="text-2xl font-bold text-success">
                   +{formatCurrency(totals.monthlyIncome)}
                 </p>
               </div>
-              <TrendingUp className="h-8 w-8 text-green-500 opacity-50" />
+              <TrendingUp className="h-8 w-8 text-success opacity-50" />
             </div>
           </CardContent>
         </Card>
@@ -264,11 +295,11 @@ export default function RecurringPage() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-muted-foreground">Monthly Expenses</p>
-                <p className="text-2xl font-bold text-red-600">
+                <p className="text-2xl font-bold text-destructive">
                   -{formatCurrency(totals.monthlyExpense)}
                 </p>
               </div>
-              <TrendingDown className="h-8 w-8 text-red-500 opacity-50" />
+              <TrendingDown className="h-8 w-8 text-destructive opacity-50" />
             </div>
           </CardContent>
         </Card>
@@ -277,7 +308,7 @@ export default function RecurringPage() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-muted-foreground">Net Recurring</p>
-                <p className={`text-2xl font-bold ${totals.monthlyIncome - totals.monthlyExpense >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                <p className={`text-2xl font-bold ${totals.monthlyIncome - totals.monthlyExpense >= 0 ? 'text-success' : 'text-destructive'}`}>
                   {totals.monthlyIncome - totals.monthlyExpense >= 0 ? '+' : ''}
                   {formatCurrency(totals.monthlyIncome - totals.monthlyExpense)}
                 </p>
@@ -305,7 +336,7 @@ export default function RecurringPage() {
                   className="flex items-center justify-between p-3 rounded-lg bg-slate-50 dark:bg-slate-800"
                 >
                   <div className="flex items-center gap-3">
-                    <div className={`w-2 h-2 rounded-full ${rule.type === 'income' ? 'bg-green-500' : 'bg-red-500'}`} />
+                    <div className={`w-2 h-2 rounded-full ${rule.type === 'income' ? 'bg-success' : 'bg-destructive'}`} />
                     <div>
                       <p className="font-medium">{rule.name}</p>
                       <p className="text-xs text-muted-foreground">
@@ -314,7 +345,7 @@ export default function RecurringPage() {
                     </div>
                   </div>
                   <div className="text-right">
-                    <p className={`font-semibold ${rule.type === 'income' ? 'text-green-600' : 'text-red-600'}`}>
+                    <p className={`font-semibold ${rule.type === 'income' ? 'text-success' : 'text-destructive'}`}>
                       {rule.type === 'income' ? '+' : '-'}{formatCurrency(rule.amount)}
                     </p>
                     <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
@@ -370,7 +401,7 @@ export default function RecurringPage() {
             variant={typeFilter === 'income' ? 'secondary' : 'ghost'}
             size="sm"
             onClick={() => setTypeFilter('income')}
-            className={typeFilter === 'income' ? 'text-green-600' : ''}
+            className={typeFilter === 'income' ? 'text-success' : ''}
           >
             Income
           </Button>
@@ -378,7 +409,7 @@ export default function RecurringPage() {
             variant={typeFilter === 'expense' ? 'secondary' : 'ghost'}
             size="sm"
             onClick={() => setTypeFilter('expense')}
-            className={typeFilter === 'expense' ? 'text-red-600' : ''}
+            className={typeFilter === 'expense' ? 'text-destructive' : ''}
           >
             Expense
           </Button>
@@ -449,8 +480,8 @@ export default function RecurringPage() {
                         <span
                           className={`px-2 py-1 rounded-full text-xs font-medium ${
                             rule.type === 'income'
-                              ? 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300'
-                              : 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300'
+                              ? 'bg-success/10 text-success dark:bg-success/20 dark:text-green-300'
+                              : 'bg-destructive/10 text-destructive dark:bg-destructive/20 dark:text-red-300'
                           }`}
                         >
                           {rule.type}
@@ -459,7 +490,7 @@ export default function RecurringPage() {
                       <td className="py-4">
                         <span
                           className={`font-semibold ${
-                            rule.type === 'income' ? 'text-green-600' : 'text-red-600'
+                            rule.type === 'income' ? 'text-success' : 'text-destructive'
                           }`}
                         >
                           {rule.type === 'income' ? '+' : '-'}
@@ -492,8 +523,8 @@ export default function RecurringPage() {
                         <span
                           className={`px-2 py-1 rounded-full text-xs font-medium ${
                             rule.isActive
-                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300'
-                              : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                              ? 'bg-success/10 text-success dark:bg-success/20 dark:text-emerald-300'
+                              : 'bg-muted text-muted-foreground'
                           }`}
                         >
                           {rule.isActive ? 'Active' : 'Paused'}
@@ -538,7 +569,7 @@ export default function RecurringPage() {
                             variant="ghost"
                             onClick={() => setDeleteRule(rule)}
                             disabled={deleteMutation.isPending}
-                            className={`text-red-600 hover:text-red-700 hover:bg-red-50 ${
+                            className={`text-destructive hover:text-destructive hover:bg-destructive/10 ${
                               deleteMutation.isPending ? 'opacity-50 cursor-not-allowed' : ''
                             }`}
                             title="Delete"

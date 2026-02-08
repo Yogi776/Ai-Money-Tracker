@@ -369,6 +369,36 @@ export class IntentClassifier {
       intents.push('subscription');
     }
 
+    // Anomaly / Fraud detection intent
+    if (/(?:unusual|suspicious|anomaly|fraud|unexpected charge|weird transaction|strange|unfamiliar|what is this charge|duplicate charge|wrong charge)/.test(lowerQuery)) {
+      intents.push('anomaly');
+    }
+
+    // Debt intent
+    if (/(?:debt|loan|emi|credit card balance|payoff|pay off|snowball|avalanche|interest rate|minimum payment|debt free|mortgage|student loan|personal loan)/.test(lowerQuery)) {
+      intents.push('debt');
+    }
+
+    // Income intent
+    if (/(?:income|salary|paycheck|freelance|invoice|earning|payment received|deposit|when.*paid|income source|cash flow|low balance)/.test(lowerQuery)) {
+      intents.push('income');
+    }
+
+    // Emotional coaching intent
+    if (/(?:anxious|stressed|worried|overwhelmed|scared|frustrated|guilty|happy|proud|motivated|feel|feeling|emotion|support|encourage|celebrate|discouraged|hopeless)/.test(lowerQuery)) {
+      intents.push('coaching');
+    }
+
+    // Education intent
+    if (/(?:learn|teach|explain|what is|how does|quiz|lesson|education|financial literacy|credit score|compound interest|emergency fund|50.30.20|budgeting rule|tax planning)/.test(lowerQuery)) {
+      intents.push('education');
+    }
+
+    // Expense tracking intent (two-way conversational flow)
+    if (/(?:add expense|log expense|record expense|spent|paid|bought|food\s*=|transport\s*=|lunch\s+\d|dinner\s+\d|breakfast\s+\d|coffee\s+\d|uber\s+\d|auto\s+\d|metro\s+\d|\d+\s+on\s+|₹\d+|rs\.?\s*\d+|today'?s?\s*expense|log\s+\d|save\s+expense)/.test(lowerQuery)) {
+      intents.push('expense_tracking');
+    }
+
     // If no intent detected, mark as general
     if (intents.length === 0) {
       intents.push('general');

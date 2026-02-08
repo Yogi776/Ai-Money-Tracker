@@ -102,22 +102,19 @@ function ResetPasswordContent() {
   // Loading state
   if (verifying) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4">
-        <Card className="w-full max-w-md">
+        <Card className="w-full">
           <CardContent className="py-8 text-center">
             <div className="animate-spin h-8 w-8 border-4 border-primary border-t-transparent rounded-full mx-auto mb-4" />
             <p className="text-muted-foreground">Verifying reset link...</p>
           </CardContent>
         </Card>
-      </div>
     );
   }
 
   // No token or invalid token
   if (!token || !tokenValid) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4">
-        <Card className="w-full max-w-md">
+        <Card className="w-full">
           <CardHeader>
             <CardTitle>Invalid or expired link</CardTitle>
             <CardDescription>
@@ -138,15 +135,13 @@ function ResetPasswordContent() {
             </Link>
           </CardFooter>
         </Card>
-      </div>
     );
   }
 
   // Success state
   if (success) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4">
-        <Card className="w-full max-w-md">
+        <Card className="w-full">
           <CardHeader>
             <CardTitle>Password reset successful</CardTitle>
             <CardDescription>
@@ -164,14 +159,12 @@ function ResetPasswordContent() {
             </Button>
           </CardFooter>
         </Card>
-      </div>
     );
   }
 
   // Reset form
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
-      <Card className="w-full max-w-md">
+      <Card className="w-full">
         <CardHeader>
           <CardTitle>Reset your password</CardTitle>
           <CardDescription>
@@ -235,21 +228,18 @@ function ResetPasswordContent() {
           </CardFooter>
         </form>
       </Card>
-    </div>
   );
 }
 
 export default function ResetPasswordPage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center p-4">
-        <Card className="w-full max-w-md">
+        <Card className="w-full">
           <CardContent className="py-8 text-center">
             <div className="animate-spin h-8 w-8 border-4 border-primary border-t-transparent rounded-full mx-auto mb-4" />
             <p className="text-muted-foreground">Loading...</p>
           </CardContent>
         </Card>
-      </div>
     }>
       <ResetPasswordContent />
     </Suspense>
