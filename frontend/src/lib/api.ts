@@ -515,35 +515,6 @@ class ApiClient {
   }
 
   // =========================================================================
-  // DEBT TRACKING
-  // =========================================================================
-  async getDebts() {
-    return this.request<{ debts: DebtAccount[] }>('/api/v1/debt');
-  }
-
-  async getDebtOverview() {
-    return this.request<{ debts: DebtAccount[]; summary: DebtSummary }>('/api/v1/debt/overview');
-  }
-
-  async createDebt(data: CreateDebtInput) {
-    return this.request<{ debt: DebtAccount }>('/api/v1/debt', { method: 'POST', body: JSON.stringify(data) });
-  }
-
-  async updateDebt(id: string, data: Partial<CreateDebtInput>) {
-    return this.request<{ debt: DebtAccount }>(`/api/v1/debt/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
-  }
-
-  async deleteDebt(id: string) {
-    return this.request(`/api/v1/debt/${id}`, { method: 'DELETE' });
-  }
-
-  async simulatePayoff(strategy: 'snowball' | 'avalanche' | 'minimum', extraMonthly?: number) {
-    return this.request<{ simulation: PayoffSimulation }>('/api/v1/debt/simulate', {
-      method: 'POST', body: JSON.stringify({ strategy, extraMonthly }),
-    });
-  }
-
-  // =========================================================================
   // CHALLENGES
   // =========================================================================
   async getChallenges(status?: string) {
@@ -1113,55 +1084,6 @@ export interface Notification {
   isRead: boolean;
   readAt: string | null;
   createdAt: string;
-}
-
-export interface DebtAccount {
-  id: string;
-  name: string;
-  type: string;
-  principalAmount: number;
-  currentBalance: number;
-  interestRate: number;
-  minimumPayment: number;
-  dueDate: number | null;
-  startDate: string;
-  endDate: string | null;
-  isActive: boolean;
-}
-
-export interface DebtSummary {
-  totalDebts: number;
-  totalBalance: number;
-  totalMinPayment: number;
-  weightedAverageRate: number;
-}
-
-export interface CreateDebtInput {
-  name: string;
-  type: string;
-  principalAmount: number;
-  currentBalance: number;
-  interestRate: number;
-  minimumPayment: number;
-  dueDate?: number;
-  startDate: string;
-  endDate?: string;
-}
-
-export interface PayoffSimulation {
-  strategy: string;
-  months: number;
-  totalPaid: number;
-  totalInterest: number;
-  debtFreeDate: string;
-  monthlyBreakdown: Array<{
-    month: number;
-    debtName: string;
-    payment: number;
-    principal: number;
-    interest: number;
-    remainingBalance: number;
-  }>;
 }
 
 export interface Challenge {

@@ -374,11 +374,6 @@ export class IntentClassifier {
       intents.push('anomaly');
     }
 
-    // Debt intent
-    if (/(?:debt|loan|emi|credit card balance|payoff|pay off|snowball|avalanche|interest rate|minimum payment|debt free|mortgage|student loan|personal loan)/.test(lowerQuery)) {
-      intents.push('debt');
-    }
-
     // Income intent
     if (/(?:income|salary|paycheck|freelance|invoice|earning|payment received|deposit|when.*paid|income source|cash flow|low balance)/.test(lowerQuery)) {
       intents.push('income');

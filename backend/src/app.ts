@@ -23,7 +23,6 @@ import { assistantRoutes } from './modules/assistant/assistant.routes.js';
 import budgetsRoutes from './modules/budgets/budgets.routes.js';
 import gamificationRoutes from './modules/gamification/gamification.routes.js';
 import notificationsRoutes from './modules/notifications/notifications.routes.js';
-import debtRoutes from './modules/debt/debt.routes.js';
 import challengesRoutes from './modules/challenges/challenges.routes.js';
 import householdRoutes from './modules/household/household.routes.js';
 import onboardingRoutes from './modules/onboarding/onboarding.routes.js';
@@ -173,7 +172,6 @@ export function createApp(): Express {
   app.use('/api/v1/budgets', budgetsRoutes);
   app.use('/api/v1/gamification', gamificationRoutes);
   app.use('/api/v1/notifications', notificationsRoutes);
-  app.use('/api/v1/debt', debtRoutes);
   app.use('/api/v1/challenges', challengesRoutes);
   app.use('/api/v1/household', householdRoutes);
   app.use('/api/v1/onboarding', onboardingRoutes);

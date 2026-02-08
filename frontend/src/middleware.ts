@@ -11,7 +11,6 @@ const protectedPaths = [
   '/forecast',
   '/assistant',
   '/search',
-  '/debt',
   '/challenges',
   '/learn',
   '/family',

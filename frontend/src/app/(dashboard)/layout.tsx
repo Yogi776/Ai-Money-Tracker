@@ -24,7 +24,6 @@ import {
   Trophy,
   Users,
   GraduationCap,
-  CreditCard,
   BarChart3,
   Settings,
   Zap
@@ -56,7 +55,6 @@ const navGroups = [
   {
     label: 'More',
     items: [
-      { href: '/debt', label: 'Debt Tracker', icon: CreditCard },
       { href: '/challenges', label: 'Challenges', icon: Trophy },
       { href: '/learn', label: 'Learn', icon: GraduationCap },
       { href: '/family', label: 'Family', icon: Users },

@@ -104,14 +104,6 @@ export const queryKeys = {
     unreadCount: () => [...queryKeys.notifications.all, 'unreadCount'] as const,
   },
 
-  // Debt
-  debt: {
-    all: ['debt'] as const,
-    list: () => [...queryKeys.debt.all, 'list'] as const,
-    overview: () => [...queryKeys.debt.all, 'overview'] as const,
-    simulation: (strategy: string) => [...queryKeys.debt.all, 'simulation', strategy] as const,
-  },
-
   // Challenges
   challenges: {
     all: ['challenges'] as const,

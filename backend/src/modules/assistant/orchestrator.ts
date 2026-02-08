@@ -10,7 +10,6 @@ import { benchmarkAgent } from './agents/benchmark-agent.js';
 import { investmentAgent } from './agents/investment-agent.js';
 import { subscriptionAgent } from './agents/subscription-agent.js';
 import { anomalyAgent } from './agents/anomaly-agent.js';
-import { debtAgent } from './agents/debt-agent.js';
 import { incomeAgent } from './agents/income-agent.js';
 import { coachingAgent } from './agents/coaching-agent.js';
 import { educationAgent } from './agents/education-agent.js';
@@ -142,9 +141,6 @@ export class AssistantOrchestrator {
       
       case 'anomaly':
         return this.handleAnomalyQuery(userId, query);
-      
-      case 'debt':
-        return this.handleDebtQuery(userId, query);
       
       case 'income':
         return this.handleIncomeQuery(userId, query);
@@ -1455,45 +1451,6 @@ Tell me your monthly investment amount and I'll provide:
       };
     } catch (error) {
       const errorResponse = smartErrorHandler.handleError(error, { queryType: 'anomaly' });
-      return { text: `${errorResponse.userMessage}\n\n${errorResponse.suggestion}`, data: null, suggestions: errorResponse.alternativeQueries };
-    }
-  }
-
-  private async handleDebtQuery(
-    userId: string,
-    query: string
-  ): Promise<OrchestratorResponse> {
-    try {
-      const lq = query.toLowerCase();
-      let intentType: 'debt_overview' | 'payoff_simulation' | 'compare_strategies' | 'debt_free_date' = 'debt_overview';
-      const params: Record<string, unknown> = {};
-
-      if (lq.includes('compare') || lq.includes('snowball') || lq.includes('avalanche')) {
-        intentType = 'compare_strategies';
-      } else if (lq.includes('payoff') || lq.includes('pay off') || lq.includes('simulation')) {
-        intentType = 'payoff_simulation';
-      } else if (lq.includes('debt free') || lq.includes('when')) {
-        intentType = 'debt_free_date';
-      }
-
-      // Extract extra monthly amount
-      const amountMatch = query.match(/(\d[\d,]*)/);
-      if (amountMatch && intentType !== 'debt_overview') {
-        params.extraMonthly = parseFloat(amountMatch[1].replace(/,/g, ''));
-      }
-
-      const result = await debtAgent.query(userId, { type: intentType, params });
-      return {
-        text: result.message,
-        data: { type: 'debt_analysis', ...result.data as object },
-        suggestions: [
-          'Compare snowball vs avalanche strategies',
-          'When will I be debt-free?',
-          'What if I pay ₹5000 extra per month?',
-        ],
-      };
-    } catch (error) {
-      const errorResponse = smartErrorHandler.handleError(error, { queryType: 'debt' });
       return { text: `${errorResponse.userMessage}\n\n${errorResponse.suggestion}`, data: null, suggestions: errorResponse.alternativeQueries };
     }
   }
