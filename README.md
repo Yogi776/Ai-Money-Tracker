@@ -1,7 +1,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/AI-Powered-blueviolet?style=for-the-badge&logo=openai" alt="AI Powered"/>
   <img src="https://img.shields.io/badge/Node.js-20+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js"/>
-  <img src="https://img.shields.io/badge/Next.js-15-black?style=for-the-badge&logo=nextdotjs" alt="Next.js"/>
+  <img src="https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&logo=nextdotjs" alt="Next.js"/>
   <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL"/>
   <img src="https://img.shields.io/badge/TypeScript-5.6-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript"/>
 </p>
@@ -9,11 +9,11 @@
 <h1 align="center">💰 AI Money Tracker</h1>
 
 <p align="center">
-  <strong>A production-ready expense tracking platform with AI-powered insights</strong>
+  <strong>A production-ready personal finance platform with multi-agent AI, loan optimization, and family budgeting</strong>
 </p>
 
 <p align="center">
-  Track expenses • Get AI insights • Forecast spending • Achieve financial goals
+  Smart Tracking • AI Insights • Loan Optimizer • Forecasting • Family Budgets • Financial Education
 </p>
 
 ---
@@ -36,53 +36,55 @@
 
 ## 🎯 Overview
 
-AI Money Tracker is a full-stack personal finance application that combines traditional expense tracking with cutting-edge AI capabilities. It features a **multi-agent AI system** that provides personalized financial insights, forecasting, and optimization recommendations.
+AI Money Tracker is a full-stack personal finance platform that goes far beyond simple expense tracking. It features a **multi-agent AI system** for personalized insights, a **comprehensive loan optimizer**, **family/household budgeting**, **financial education**, **gamification**, and **smart conversational expense logging** -- all in one application.
 
 ```mermaid
 flowchart TB
     subgraph App["💰 AI MONEY TRACKER"]
         direction TB
         
-        subgraph Features["Core Features"]
+        subgraph Core["Core Features"]
             direction LR
-            A["📊 Track Expenses"]
-            B["🤖 AI Insights"]
-            C["📈 Forecasting"]
-            D["🎯 Goals"]
+            A["📊 Smart Tracker"]
+            B["🤖 AI Assistant"]
+            C["📈 Analytics"]
+            D["🎯 Budgets"]
         end
         
-        subgraph Dashboard["Dashboard"]
-            A1["Overview"]
-            A2["Trends"]
-            A3["Charts"]
+        subgraph Financial["Financial Tools"]
+            direction LR
+            E["🏦 Loan Tracker"]
+            F["💳 Recurring"]
+            G["📅 Reviews"]
+            H["🔍 Smart Search"]
         end
         
-        subgraph Assistant["AI Assistant"]
-            B1["Chat UI"]
-            B2["NL Query"]
-            B3["Advice"]
+        subgraph Engage["Engagement"]
+            direction LR
+            I["🏆 Challenges"]
+            J["🔥 Gamification"]
+            K["📚 Education"]
+            L["👨‍👩‍👧‍👦 Family"]
         end
         
-        subgraph Reports["Reports"]
-            C1["Analytics"]
-            C2["Forecasts"]
-            C3["Trends"]
+        subgraph Utility["Utility"]
+            direction LR
+            M["💰 Micro-Savings"]
+            N["🔔 Notifications"]
+            O["🚀 Onboarding"]
+            P["⚡ Forecasting"]
         end
         
-        subgraph Budgets["Budgets"]
-            D1["Goals"]
-            D2["Track"]
-            D3["Alerts"]
-        end
-        
-        A --> Dashboard
-        B --> Assistant
-        C --> Reports
-        D --> Budgets
+        Core --> Financial
+        Core --> Engage
+        Financial --> Utility
     end
     
     style App fill:#f8f9fa
-    style Features fill:#e3f2fd
+    style Core fill:#e3f2fd
+    style Financial fill:#e8f5e9
+    style Engage fill:#fff3e0
+    style Utility fill:#fce4ec
 ```
 
 ---
@@ -95,7 +97,7 @@ flowchart TB
 flowchart TB
     subgraph Client["🖥️ CLIENT LAYER"]
         direction TB
-        subgraph NextJS["Next.js 15 (App Router)"]
+        subgraph NextJS["Next.js 16 (App Router)"]
             direction LR
             Pages["📄 Pages<br/>(App Dir)"]
             Components["🧩 Components<br/>(shadcn/ui)"]
@@ -129,6 +131,13 @@ flowchart TB
                 BudgetsMod["Budgets"]
                 SearchMod["Search"]
                 GamificationMod["Gamification"]
+                LoansMod["Loans"]
+                ChallengesMod["Challenges"]
+                HouseholdMod["Household"]
+                EducationMod["Education"]
+                NotificationsMod["Notifications"]
+                ChatMod["Smart Chat"]
+                MicroSavingsMod["MicroSavings"]
             end
         end
     end
@@ -137,7 +146,7 @@ flowchart TB
         direction LR
         subgraph PostgreSQL["PostgreSQL 16"]
             direction TB
-            Tables["📋 Tables<br/>Users, Transactions<br/>Categories, Budgets<br/>Forecasts, Conversations"]
+            Tables["📋 Tables<br/>Users, Transactions<br/>Categories, Budgets<br/>Forecasts, Loans<br/>Challenges, Households"]
             Extensions["🔌 Extensions<br/>pgvector, pg_trgm<br/>pgcrypto, uuid-ossp"]
         end
         subgraph Redis["Redis"]
@@ -204,8 +213,8 @@ sequenceDiagram
 ### Frontend
 | Technology | Purpose |
 |------------|---------|
-| **Next.js 15** | React framework with App Router |
-| **React 18** | UI library with concurrent features |
+| **Next.js 16** | React framework with App Router (Turbopack) |
+| **React 19** | UI library with concurrent features |
 | **TypeScript** | Type-safe JavaScript |
 | **TanStack Query** | Server state management & caching |
 | **Tailwind CSS** | Utility-first styling |
@@ -697,26 +706,126 @@ sequenceDiagram
 
 ## ✨ Features
 
-### Core Features
-- **Expense Tracking** - Log income/expenses with categories, merchants, tags
-- **Recurring Transactions** - Auto-generate scheduled transactions
-- **Analytics Dashboard** - Visual breakdowns, trends, charts
-- **Budget Management** - Category budgets with alerts
-- **Advanced Search** - Keyword + semantic search with filters
+### Smart Tracker (AI-Powered Expense Logging)
+- **Conversational Expense Entry** - Type expenses in natural language ("spent 500 on groceries")
+- **Auto-Categorization** - AI assigns the correct category automatically
+- **Multi-Category Selection** - Log multiple expenses in one message
+- **Daily Summary Table** - Structured table view of today's spending
+- **Spending Analytics Charts** - Visual breakdown by category with interactive charts
+- **Quick Replies** - One-tap suggestions for common actions
 
-### AI Features
-- **Natural Language Queries** - Ask questions in plain English
-- **Spending Forecasts** - ML-powered predictions
-- **Savings Opportunities** - AI identifies where to cut costs
-- **Financial Health Score** - Comprehensive assessment
-- **What-If Scenarios** - Simulate budget changes
-- **Benchmark Comparisons** - Compare to industry averages
-- **Personalized Advice** - Tailored recommendations
+### Dashboard & Analytics
+- **Income/Expense Overview** - Total income, expenses, net savings, savings rate
+- **Category Breakdowns** - Pie and bar charts by spending category
+- **Trend Analysis** - Day-of-week analysis, monthly trends
+- **Period Comparison** - Month-over-month, quarter-over-quarter comparison
+- **Custom Date Ranges** - Filter by this month, last month, quarterly, yearly, or custom
+
+### Transaction Management
+- **Full CRUD** - Add, edit, delete income and expense transactions
+- **Rich Filters** - Filter by type, category, date range, amount, payment method, platform, transaction mode
+- **Pagination** - Efficient browsing of transaction history
+- **On-the-Fly Categories** - Create new categories directly while adding transactions
+
+### Budget Management
+- **Category-Level Budgets** - Set spending limits per category
+- **Flexible Periods** - Weekly, monthly, quarterly, or yearly budget cycles
+- **Progress Tracking** - Real-time progress bars showing budget utilization
+- **Over-Budget Alerts** - Notifications when spending approaches or exceeds limits
+- **Summary Stats** - Total budgeted, total spent, on-track count, over-budget count
+
+### Recurring Transactions
+- **Automated Scheduling** - Auto-generate transactions on schedule
+- **Multiple Frequencies** - Daily, weekly, monthly, quarterly, yearly
+- **Pause / Resume** - Temporarily disable recurring rules
+- **Upcoming Preview** - See what transactions are coming next
+
+### Loan Tracker
+- **6 Loan Types** - Personal, home, auto, education, credit card, other
+- **EMI Calculator** - Instant EMI preview with reducing balance and simple interest
+- **Amortization Schedule** - Full month-by-month breakdown (paginated)
+- **Payment Tracking** - Log EMI payments, prepayments, and fees manually
+- **Dashboard KPIs** - EMI, total payable, total interest, paid to date, remaining balance, progress %, estimated close date
+- **3 Interactive Charts** - Principal vs interest (stacked area), remaining balance trend (line), cumulative paid (line)
+- **5 Optimization Calculators:**
+  - Monthly Extra Payment - see how extra payments shorten tenure
+  - Lump Sum Prepayment - model one-time principal reductions
+  - Tenure Reduction - calculate required EMI increase for shorter tenure
+  - Target Close Date - find the EMI needed to finish by a specific date
+  - EMI Increase - see new tenure when EMI is raised
+- **Scenario Comparison Table** - Compare all scenarios ranked by net savings
+- **Best Option Suggestion** - Rule-based ranking with plain-English explanation
+- **Personalized Tips** - Context-aware financial tips based on loan characteristics
+- **Edit Loan** - Update any loan field including tenure in years or months
+
+### Financial Reviews
+- **Weekly Reviews** - Week-over-week spending comparison and insights
+- **Monthly Reviews** - Full monthly performance breakdown
+- **Budget Performance** - How each budget category performed
+- **Category Breakdowns** - Detailed per-category analysis
+
+### AI Assistant (Multi-Agent)
+- **9+ Specialized Agents** - Data Analyst, Cost Saving, Forecast, Goal, Scenario, Advisor, Benchmark, Coaching, and more
+- **Natural Language Queries** - Ask anything about your finances in plain English
+- **Model Selection** - Choose between GPT-4o-mini, GPT-4o, GPT-4 Turbo, GPT-3.5
+- **Conversation History** - Persistent chat with message history
+- **Rich Visualizations** - Inline charts, tables, and data breakdowns in responses
+- **Contextual Suggestions** - Follow-up query suggestions after each response
+
+### Smart Search
+- **Three Search Modes** - Keyword, semantic (meaning-based), and hybrid
+- **Natural Language Queries** - "Show me large purchases last month"
+- **Filters & Grouping** - Group results by date, category, or merchant
+- **Saved Searches** - Save and re-run frequent searches
+- **CSV Export** - Export search results to spreadsheet
+
+### Challenges
+- **Challenge Types** - No-spend days, reduce category spending, savings boost, custom
+- **Progress Tracking** - Real-time progress percentage
+- **Suggested Challenges** - Pre-built challenge templates
+- **Date Ranges** - Set start and end dates for each challenge
+
+### Financial Education
+- **Learning Modules** - Structured content across budgeting, investing, debt, savings, taxes
+- **Difficulty Levels** - Beginner, intermediate, advanced
+- **Quizzes** - Test knowledge with scored assessments
+- **Progress Tracking** - Track completed modules and scores
+- **Rich Content** - Formatted lessons with examples and key takeaways
+
+### Family / Household
+- **Create & Join Households** - Multi-member household management
+- **Role-Based Access** - Owner, admin, member, viewer roles
+- **Member Invitations** - Email-based invite system with expiration
+- **Shared Budgets** - Collaborative budget tracking across the household
+- **Shared Savings Goals** - Set and track shared financial goals together
 
 ### Gamification
-- **Streak Tracking** - Daily logging streaks
-- **Badges & Achievements** - Earn rewards for milestones
-- **Streak Protection** - Freeze & restore options
+- **Daily Streaks** - Track consecutive days of expense logging
+- **Streak Countdown Timer** - 24-hour countdown showing time until streak expires
+- **Freeze & Restore** - Protect streaks from accidental breaks
+- **Badges & Achievements** - Earn rewards for financial milestones
+
+### Notifications
+- **Budget Alerts** - Warnings when budgets approach limits
+- **Streak Reminders** - Notifications before streaks expire
+- **System Notifications** - Important account and feature updates
+- **Mark Read** - Bulk or individual notification management
+
+### Micro-Savings
+- **Round-Up Rules** - Round transactions to nearest 10/50/100 and save the difference
+- **Percentage Rules** - Auto-save a percentage of each transaction
+- **Fixed Amount Rules** - Save a fixed amount on each trigger
+- **Goal Linking** - Connect savings rules to specific financial goals
+
+### Onboarding
+- **30-Day Journey** - Guided onboarding covering all features step by step
+- **Progress Tracking** - See completed vs remaining onboarding steps
+- **Skip Option** - Experienced users can skip the tour
+
+### Settings & Account
+- **Privacy Mode** - Hide sensitive financial data on screen
+- **Account Management** - Profile and password settings
+- **Subscription Tiers** - Free, Pro, and Premium plans with feature gating
 
 ---
 
@@ -821,24 +930,81 @@ sequenceDiagram
 | | POST | `/api/v1/auth/login` | Login |
 | | POST | `/api/v1/auth/logout` | Logout |
 | | GET | `/api/v1/auth/me` | Get current user |
-| **Transactions** | GET | `/api/v1/transactions` | List with filters |
+| | POST | `/api/v1/auth/forgot-password` | Request password reset |
+| | POST | `/api/v1/auth/reset-password` | Reset password with token |
+| **Transactions** | GET | `/api/v1/transactions` | List with filters & pagination |
 | | POST | `/api/v1/transactions` | Create transaction |
 | | GET | `/api/v1/transactions/:id` | Get transaction |
 | | PATCH | `/api/v1/transactions/:id` | Update transaction |
 | | DELETE | `/api/v1/transactions/:id` | Delete transaction |
+| **Categories** | GET | `/api/v1/categories` | List categories |
+| | POST | `/api/v1/categories` | Create category |
+| | PATCH | `/api/v1/categories/:id` | Update category |
+| | DELETE | `/api/v1/categories/:id` | Delete category |
+| **Budgets** | GET | `/api/v1/budgets` | List budgets |
+| | POST | `/api/v1/budgets` | Create budget |
+| | PATCH | `/api/v1/budgets/:id` | Update budget |
+| | DELETE | `/api/v1/budgets/:id` | Delete budget |
+| **Recurring** | GET | `/api/v1/recurring` | List recurring rules |
+| | POST | `/api/v1/recurring` | Create rule |
+| | PATCH | `/api/v1/recurring/:id` | Update rule |
+| | DELETE | `/api/v1/recurring/:id` | Delete rule |
 | **Analytics** | GET | `/api/v1/analytics/summary` | Income/expense summary |
 | | GET | `/api/v1/analytics/categories` | Category breakdown |
 | | GET | `/api/v1/analytics/trends` | Spending trends |
 | **Forecast** | POST | `/api/v1/forecast/run` | Generate forecast |
 | | GET | `/api/v1/forecast/latest` | Get latest forecast |
+| **Search** | GET | `/api/v1/search` | Keyword/semantic/hybrid search |
 | **Assistant** | POST | `/api/v1/assistant/conversations` | Create conversation |
 | | GET | `/api/v1/assistant/conversations` | List conversations |
 | | GET | `/api/v1/assistant/conversations/:id/messages` | Get messages |
 | | POST | `/api/v1/assistant/conversations/:id/message` | Send message |
-| **Other** | CRUD | `/api/v1/categories` | Category management |
-| | CRUD | `/api/v1/recurring` | Recurring rules |
-| | CRUD | `/api/v1/budgets` | Budget management |
-| | GET | `/api/v1/search` | Search transactions |
+| **Smart Chat** | POST | `/api/v1/chat` | Send chat message (conversational expense tracking) |
+| | GET | `/api/v1/chat/daily` | Get daily expense summary |
+| | GET | `/api/v1/chat/state` | Get current chat state |
+| | GET | `/api/v1/chat/categories` | Get available categories |
+| | GET | `/api/v1/chat/analytics` | Get spending analytics |
+| | POST | `/api/v1/chat/reset` | Reset chat conversation |
+| **Loans** | GET | `/api/v1/loans` | List loans (filter by status, type) |
+| | POST | `/api/v1/loans` | Create loan |
+| | GET | `/api/v1/loans/:id` | Get loan detail + dashboard + schedule |
+| | PUT | `/api/v1/loans/:id` | Update loan |
+| | DELETE | `/api/v1/loans/:id` | Soft-delete loan |
+| | GET | `/api/v1/loans/:id/payments` | List loan payments |
+| | POST | `/api/v1/loans/:id/payments` | Add payment (EMI/prepayment/fee) |
+| | DELETE | `/api/v1/loans/:id/payments/:pid` | Delete payment |
+| | GET | `/api/v1/loans/:id/recommendations` | Get optimization scenarios |
+| **Challenges** | GET | `/api/v1/challenges` | List challenges |
+| | POST | `/api/v1/challenges` | Create challenge |
+| | PATCH | `/api/v1/challenges/:id` | Update challenge |
+| | DELETE | `/api/v1/challenges/:id` | Delete challenge |
+| **Household** | POST | `/api/v1/household` | Create household |
+| | GET | `/api/v1/household` | Get user's household |
+| | POST | `/api/v1/household/invite` | Invite member |
+| | POST | `/api/v1/household/join` | Join via invite token |
+| | CRUD | `/api/v1/household/budgets` | Shared budget management |
+| | CRUD | `/api/v1/household/goals` | Shared goal management |
+| **Education** | GET | `/api/v1/education/modules` | List education modules |
+| | GET | `/api/v1/education/modules/:id` | Get module content |
+| | POST | `/api/v1/education/progress` | Submit quiz / mark complete |
+| | GET | `/api/v1/education/progress` | Get user progress |
+| **Gamification** | GET | `/api/v1/gamification/streak` | Get current streak |
+| | POST | `/api/v1/gamification/streak/freeze` | Freeze streak |
+| | POST | `/api/v1/gamification/streak/restore` | Restore streak |
+| | GET | `/api/v1/gamification/badges` | List badges |
+| **Notifications** | GET | `/api/v1/notifications` | List notifications |
+| | PATCH | `/api/v1/notifications/:id/read` | Mark as read |
+| | POST | `/api/v1/notifications/read-all` | Mark all as read |
+| **Micro-Savings** | GET | `/api/v1/micro-savings` | List savings rules |
+| | POST | `/api/v1/micro-savings` | Create rule |
+| | PATCH | `/api/v1/micro-savings/:id` | Update rule |
+| | DELETE | `/api/v1/micro-savings/:id` | Delete rule |
+| **Reviews** | GET | `/api/v1/reviews/weekly` | Weekly financial review |
+| | GET | `/api/v1/reviews/monthly` | Monthly financial review |
+| **Onboarding** | GET | `/api/v1/onboarding/progress` | Get onboarding progress |
+| | POST | `/api/v1/onboarding/step` | Complete onboarding step |
+| | GET | `/api/v1/onboarding/privacy-mode` | Get privacy mode status |
+| | POST | `/api/v1/onboarding/privacy-mode` | Toggle privacy mode |
 
 ---
 
@@ -880,6 +1046,13 @@ flowchart TB
                     Budgets["budgets/"]
                     Gamification["gamification/"]
                     Assistant["assistant/"]
+                    Loans["loans/"]
+                    Challenges["challenges/"]
+                    Household["household/"]
+                    Education["education/"]
+                    Notifications["notifications/"]
+                    MicroSavings["micro-savings/"]
+                    Onboarding["onboarding/"]
                 end
                 
                 subgraph Services["📂 services/"]
@@ -906,6 +1079,8 @@ flowchart TB
                     UI["ui/"]
                     Dashboard["dashboard/"]
                     SearchComp["search/"]
+                    SmartSpend["smart-spend/"]
+                    NotifComp["notifications/"]
                 end
                 
                 Hooks["📂 hooks/"]
@@ -944,19 +1119,19 @@ sequenceDiagram
     participant G as GitHub
 
     Note over B: Node.js + Express + TypeScript
-    B->>B: prisma/ - Database Schema
+    B->>B: prisma/ - Database Schema (20+ models)
     B->>B: src/config/ - Configuration
-    B->>B: src/middleware/ - Auth, Rate Limit
-    B->>B: src/modules/ - Feature Modules
-    B->>B: src/services/ - OpenAI, Cache
-    B->>B: tests/ - Jest Tests
+    B->>B: src/middleware/ - Auth, Rate Limit, CSRF
+    B->>B: src/modules/ - 18 Feature Modules
+    B->>B: src/services/ - OpenAI, Cache, Scheduler
+    B->>B: tests/ - Jest Unit + Integration Tests
 
-    Note over F: Next.js 15 + React 18
-    F->>F: app/ - Pages (App Router)
-    F->>F: components/ - UI Components
+    Note over F: Next.js 16 + React 19
+    F->>F: app/(auth)/ - Login, Signup, Reset
+    F->>F: app/(dashboard)/ - 14 Feature Pages
+    F->>F: components/ - UI, Smart Spend, Notifications
     F->>F: hooks/ - Custom Hooks
-    F->>F: lib/ - API Client, Utils
-    F->>F: tests/ - Playwright E2E
+    F->>F: lib/ - API Client, Query Keys, Utils
 
     Note over I: Docker + PostgreSQL + Redis
     I->>I: docker-compose.yml
