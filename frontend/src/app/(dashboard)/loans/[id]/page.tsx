@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, use, useCallback } from 'react';
+import React, { useState, useMemo, use, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import {
@@ -110,7 +110,14 @@ function AddPaymentDialog({
 // ─── Chart Filter Bar ────────────────────────────────────────
 
 type ChartView = 'monthly' | 'yearly';
-type ChartRange = 'all' | 'first5y' | 'next5y' | 'custom';
+type ChartRange = 'all' | '5y' | '10y' | '15y' | '20y';
+
+const YEAR_PRESETS: { id: ChartRange; label: string; years: number }[] = [
+  { id: '5y', label: '5Y', years: 5 },
+  { id: '10y', label: '10Y', years: 10 },
+  { id: '15y', label: '15Y', years: 15 },
+  { id: '20y', label: '20Y', years: 20 },
+];
 
 function ChartFilterBar({
   view, onViewChange, range, onRangeChange, totalYears,
@@ -119,6 +126,17 @@ function ChartFilterBar({
   range: ChartRange; onRangeChange: (r: ChartRange) => void;
   totalYears: number;
 }) {
+  // Only show year presets that fit within the loan's total duration
+  const visiblePresets = YEAR_PRESETS.filter(p => p.years <= totalYears + 1);
+
+  const handleRangeClick = (r: ChartRange) => {
+    onRangeChange(r);
+    // Auto-switch to yearly view when a year preset is clicked
+    if (r !== 'all') {
+      onViewChange('yearly');
+    }
+  };
+
   return (
     <div className="flex flex-wrap items-center gap-2 mb-4">
       <div className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -140,20 +158,101 @@ function ChartFilterBar({
         <span className="font-medium">Range:</span>
       </div>
       <div className="flex flex-wrap gap-1">
-        {(['all', 'first5y', 'next5y'] as ChartRange[]).map(r => (
+        <button
+          onClick={() => handleRangeClick('all')}
+          className={`px-2.5 py-1 text-xs font-medium rounded-full transition-colors ${
+            range === 'all'
+              ? 'bg-primary/10 text-primary border border-primary/30'
+              : 'bg-muted text-muted-foreground hover:bg-muted/80'
+          }`}
+        >All ({totalYears}Y)</button>
+        {visiblePresets.map(p => (
           <button
-            key={r}
-            onClick={() => onRangeChange(r)}
+            key={p.id}
+            onClick={() => handleRangeClick(p.id)}
             className={`px-2.5 py-1 text-xs font-medium rounded-full transition-colors ${
-              range === r
+              range === p.id
                 ? 'bg-primary/10 text-primary border border-primary/30'
                 : 'bg-muted text-muted-foreground hover:bg-muted/80'
             }`}
           >
-            {r === 'all' ? 'All' : r === 'first5y' ? 'First 5Y' : 'Next 5Y'}
+            {p.label}
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+// ─── Custom Yearly Tooltip ──────────────────────────────────
+
+function YearlyChartTooltip({ active, payload, label }: any) {
+  if (!active || !payload || payload.length === 0) return null;
+  const data = payload[0]?.payload;
+  if (!data) return null;
+
+  const total = (data.principal ?? 0) + (data.interest ?? 0);
+  const principalPct = total > 0 ? ((data.principal / total) * 100).toFixed(1) : '0';
+
+  return (
+    <div className="bg-card border rounded-lg shadow-lg p-3 text-xs space-y-1.5 min-w-[180px]">
+      <p className="font-semibold text-sm">{label}</p>
+      <div className="flex justify-between">
+        <span className="text-muted-foreground">Principal</span>
+        <span className="font-medium text-primary">₹{fmt(data.principal ?? 0)}</span>
+      </div>
+      <div className="flex justify-between">
+        <span className="text-muted-foreground">Interest</span>
+        <span className="font-medium text-destructive">₹{fmt(data.interest ?? 0)}</span>
+      </div>
+      <div className="border-t pt-1.5 flex justify-between">
+        <span className="text-muted-foreground">Total Outflow</span>
+        <span className="font-semibold">₹{fmt(total)}</span>
+      </div>
+      <div className="flex justify-between">
+        <span className="text-muted-foreground">Principal %</span>
+        <span className="font-medium">{principalPct}%</span>
+      </div>
+      {data.remaining !== undefined && (
+        <div className="flex justify-between">
+          <span className="text-muted-foreground">Balance</span>
+          <span className="font-medium">₹{fmt(data.remaining)}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function YearlyBarTooltip({ active, payload, label }: any) {
+  if (!active || !payload || payload.length === 0) return null;
+  const data = payload[0]?.payload;
+  if (!data) return null;
+
+  return (
+    <div className="bg-card border rounded-lg shadow-lg p-3 text-xs space-y-1.5 min-w-[180px]">
+      <p className="font-semibold text-sm">{label}</p>
+      <div className="flex justify-between">
+        <span className="text-muted-foreground">Principal</span>
+        <span className="font-medium text-primary">₹{fmt(data.principal ?? 0)}</span>
+      </div>
+      <div className="flex justify-between">
+        <span className="text-muted-foreground">Interest</span>
+        <span className="font-medium text-destructive">₹{fmt(data.interest ?? 0)}</span>
+      </div>
+      <div className="border-t pt-1.5 flex justify-between">
+        <span className="text-muted-foreground">Total Outflow</span>
+        <span className="font-semibold">₹{fmt(data.total ?? 0)}</span>
+      </div>
+      <div className="flex justify-between">
+        <span className="text-muted-foreground">Principal %</span>
+        <span className="font-medium">{data.principalPct ?? 0}%</span>
+      </div>
+      {data.remaining !== undefined && data.remaining > 0 && (
+        <div className="flex justify-between">
+          <span className="text-muted-foreground">Balance</span>
+          <span className="font-medium">₹{fmt(data.remaining)}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -217,14 +316,24 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
     ratio: row.principalComponent > 0 ? +(row.interestComponent / row.principalComponent).toFixed(2) : 0,
   })), [schedule]);
 
-  // Yearly chart data
+  // Yearly chart data — enriched with total outflow and principal %
   const yearlyChartData = useMemo(() => {
     if (schedule.length === 0) return [];
-    const years: Record<number, typeof monthlyChartData[0] & { _count: number }> = {};
+    const years: Record<number, {
+      label: string; monthNumber: number;
+      principal: number; interest: number; remaining: number;
+      cumPrincipal: number; cumInterest: number; ratio: number;
+      total: number; principalPct: number; _count: number;
+    }> = {};
     for (const row of monthlyChartData) {
       const yr = Math.ceil(row.monthNumber / 12);
       if (!years[yr]) {
-        years[yr] = { label: `Y${yr}`, monthNumber: yr * 12, principal: 0, interest: 0, remaining: 0, cumPrincipal: 0, cumInterest: 0, ratio: 0, _count: 0 };
+        years[yr] = {
+          label: `Y${yr}`, monthNumber: yr * 12,
+          principal: 0, interest: 0, remaining: 0,
+          cumPrincipal: 0, cumInterest: 0, ratio: 0,
+          total: 0, principalPct: 0, _count: 0,
+        };
       }
       years[yr].principal += row.principal;
       years[yr].interest += row.interest;
@@ -233,25 +342,34 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
       years[yr].cumInterest = row.cumInterest;
       years[yr]._count++;
     }
-    return Object.values(years).map(y => ({
-      ...y,
-      ratio: y.principal > 0 ? +(y.interest / y.principal).toFixed(2) : 0,
-    }));
+    return Object.values(years).map(y => {
+      const total = y.principal + y.interest;
+      return {
+        ...y,
+        total: +total.toFixed(0),
+        principalPct: total > 0 ? +((y.principal / total) * 100).toFixed(1) : 0,
+        ratio: y.principal > 0 ? +(y.interest / y.principal).toFixed(2) : 0,
+      };
+    });
   }, [monthlyChartData, schedule.length]);
 
   // Apply view + range filter
+  const rangeYears = useMemo(() => {
+    if (chartRange === '5y') return 5;
+    if (chartRange === '10y') return 10;
+    if (chartRange === '15y') return 15;
+    if (chartRange === '20y') return 20;
+    return Infinity;
+  }, [chartRange]);
+
   const chartData = useMemo(() => {
-    const base = chartView === 'yearly' ? yearlyChartData : monthlyChartData;
-    if (chartRange === 'all') return base;
-    if (chartView === 'yearly') {
-      if (chartRange === 'first5y') return base.slice(0, 5);
-      if (chartRange === 'next5y') return base.slice(0, 10).slice(-5);
-    } else {
-      if (chartRange === 'first5y') return base.slice(0, 60);
-      if (chartRange === 'next5y') return base.slice(0, 120).slice(-60);
+    if (chartRange !== 'all') {
+      // Year presets always use yearly data, sliced to the year count
+      return yearlyChartData.slice(0, rangeYears);
     }
-    return base;
-  }, [chartView, chartRange, monthlyChartData, yearlyChartData]);
+    // "All" uses whichever view mode is active
+    return chartView === 'yearly' ? yearlyChartData : monthlyChartData;
+  }, [chartView, chartRange, rangeYears, monthlyChartData, yearlyChartData]);
 
   const totalYears = Math.ceil(schedule.length / 12);
 
@@ -307,22 +425,30 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
     ];
   }, [loan, dashboard]);
 
-  // Yearly summary bar data
+  // Yearly summary bar data — respects chart range filter
   const yearlySummaryData = useMemo(() => {
     if (schedule.length === 0) return [];
-    const years: Record<number, { year: string; principal: number; interest: number }> = {};
+    const years: Record<number, { year: string; principal: number; interest: number; total: number; principalPct: number; remaining: number }> = {};
     for (const row of schedule) {
       const yr = Math.ceil(row.monthNumber / 12);
-      if (!years[yr]) years[yr] = { year: `Y${yr}`, principal: 0, interest: 0 };
+      if (!years[yr]) years[yr] = { year: `Y${yr}`, principal: 0, interest: 0, total: 0, principalPct: 0, remaining: 0 };
       years[yr].principal += row.principalComponent;
       years[yr].interest += row.interestComponent;
+      years[yr].remaining = row.closingPrincipal;
     }
-    return Object.values(years).map(y => ({
-      ...y,
-      principal: +y.principal.toFixed(0),
-      interest: +y.interest.toFixed(0),
-    }));
-  }, [schedule]);
+    const all = Object.values(years).map(y => {
+      const total = y.principal + y.interest;
+      return {
+        ...y,
+        principal: +y.principal.toFixed(0),
+        interest: +y.interest.toFixed(0),
+        total: +total.toFixed(0),
+        principalPct: total > 0 ? +((y.principal / total) * 100).toFixed(1) : 0,
+      };
+    });
+    // Apply range filter
+    return rangeYears === Infinity ? all : all.slice(0, rangeYears);
+  }, [schedule, rangeYears]);
 
   // Loan health score
   const healthScore = useMemo(() => {
@@ -458,7 +584,10 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
               <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
               <XAxis dataKey="label" tick={{ fontSize: 10 }} interval={tickInterval} />
               <YAxis tick={{ fontSize: 10 }} tickFormatter={v => `${(v/1000).toFixed(0)}k`} />
-              <Tooltip formatter={(v: number) => `₹${fmt(v)}`} />
+              {chartView === 'yearly' || chartRange !== 'all'
+                ? <Tooltip content={<YearlyChartTooltip />} />
+                : <Tooltip formatter={(v: number) => `₹${fmt(v)}`} />
+              }
               <Legend />
               <Area type="monotone" dataKey="principal" stackId="1" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.6} name="Principal" />
               <Area type="monotone" dataKey="interest" stackId="1" stroke="hsl(var(--destructive))" fill="hsl(var(--destructive))" fillOpacity={0.3} name="Interest" />
@@ -561,13 +690,16 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
 
           {/* Chart C: Yearly Summary Bar */}
           <div className="bg-card rounded-xl border p-4">
-            <h3 className="text-sm font-semibold mb-3">Yearly Principal vs Interest</h3>
+            <h3 className="text-sm font-semibold mb-3">
+              Yearly Principal vs Interest
+              {chartRange !== 'all' && <span className="text-xs font-normal text-muted-foreground ml-2">({chartRange.toUpperCase()})</span>}
+            </h3>
             <ResponsiveContainer width="100%" height={250}>
               <BarChart data={yearlySummaryData} margin={{ top: 5, right: 10, left: -10, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
                 <XAxis dataKey="year" tick={{ fontSize: 10 }} interval={Math.max(0, Math.floor(yearlySummaryData.length / 12))} />
                 <YAxis tick={{ fontSize: 10 }} tickFormatter={v => `${(v/1000).toFixed(0)}k`} />
-                <Tooltip formatter={(v: number) => `₹${fmt(v)}`} />
+                <Tooltip content={<YearlyBarTooltip />} />
                 <Legend />
                 <Bar dataKey="principal" fill="hsl(var(--primary))" name="Principal" radius={[2, 2, 0, 0]} />
                 <Bar dataKey="interest" fill="hsl(var(--destructive))" name="Interest" radius={[2, 2, 0, 0]} />
@@ -638,15 +770,15 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
                   (idx === 0 ? true : amortSlice[idx - 1]?.status === 'paid');
 
                 return (
-                  <>
+                  <React.Fragment key={row.monthNumber}>
                     {isFirstProjected && (
-                      <tr key={`sep-${row.monthNumber}`} className="bg-amber-50 dark:bg-amber-900/10">
+                      <tr className="bg-amber-50 dark:bg-amber-900/10">
                         <td colSpan={8} className="px-3 py-1.5 text-center text-[10px] font-semibold text-amber-700 dark:text-amber-400 tracking-wider uppercase">
                           Projected from remaining principal ₹{fmt(row.openingPrincipal)}
                         </td>
                       </tr>
                     )}
-                    <tr key={row.monthNumber} className={`border-b hover:bg-muted/30 ${isPaid ? 'bg-primary/5' : ''}`}>
+                    <tr className={`border-b hover:bg-muted/30 ${isPaid ? 'bg-primary/5' : ''}`}>
                       <td className="px-3 py-2">{row.monthNumber}</td>
                       <td className="px-3 py-2">
                         {isPaid ? (
@@ -662,7 +794,7 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
                       <td className="px-3 py-2 text-right text-primary">₹{fmt(row.principalComponent)}</td>
                       <td className="px-3 py-2 text-right">₹{fmt(row.closingPrincipal)}</td>
                     </tr>
-                  </>
+                  </React.Fragment>
                 );
               })}
             </tbody>
