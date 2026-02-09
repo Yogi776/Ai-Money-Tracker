@@ -13,7 +13,7 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
   ReferenceLine,
 } from 'recharts';
-import { api, type AmortizationRow, type LoanPayment, type CreatePaymentInput } from '@/lib/api';
+import { api, type AmortizationRow, type Loan, type LoanPayment, type CreatePaymentInput } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
@@ -85,6 +85,7 @@ function PaymentDialog({
       qc.invalidateQueries({ queryKey: queryKeys.loans.recommendations(loanId) });
       onOpenChange(false);
     },
+    onError: (err: Error) => { alert(err.message || 'Failed to add payment'); },
   });
 
   const updateMutation = useMutation({
@@ -95,6 +96,7 @@ function PaymentDialog({
       qc.invalidateQueries({ queryKey: queryKeys.loans.recommendations(loanId) });
       onOpenChange(false);
     },
+    onError: (err: Error) => { alert(err.message || 'Failed to update payment'); },
   });
 
   const isPending = addMutation.isPending || updateMutation.isPending;
@@ -337,6 +339,7 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
       qc.invalidateQueries({ queryKey: queryKeys.loans.payments(id) });
       qc.invalidateQueries({ queryKey: queryKeys.loans.recommendations(id) });
     },
+    onError: (err: Error) => { alert(err.message || 'Failed to delete payment'); },
   });
 
   // ─── Derived data (memoised) ─────────────────────────────
@@ -920,8 +923,9 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
       <LoanFormDialog
         open={editDialogOpen}
         onOpenChange={setEditDialogOpen}
-        editLoan={loan as any}
+        editLoan={loan as Loan}
         onSuccess={() => {
+          qc.invalidateQueries({ queryKey: queryKeys.loans.all });
           qc.invalidateQueries({ queryKey: queryKeys.loans.detail(id) });
           qc.invalidateQueries({ queryKey: queryKeys.loans.recommendations(id) });
         }}

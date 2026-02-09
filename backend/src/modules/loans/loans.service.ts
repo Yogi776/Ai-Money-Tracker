@@ -164,6 +164,16 @@ export const loansService = {
     const loan = await prisma.loan.findFirst({ where: { id: loanId, userId, deletedAt: null } });
     if (!loan) throw new Error('Loan not found');
 
+    // Validate input
+    if (!input.amount || input.amount <= 0) throw new Error('Payment amount must be greater than zero');
+    const validTypes = ['emi', 'prepayment', 'fee'];
+    if (!input.paymentType || !validTypes.includes(input.paymentType)) {
+      throw new Error(`Invalid payment type. Must be one of: ${validTypes.join(', ')}`);
+    }
+    if (!input.paymentDate || isNaN(Date.parse(input.paymentDate))) {
+      throw new Error('Invalid payment date');
+    }
+
     return prisma.loanPayment.create({
       data: {
         loanId,
@@ -192,6 +202,18 @@ export const loansService = {
 
     const existing = await prisma.loanPayment.findFirst({ where: { id: paymentId, loanId } });
     if (!existing) throw new Error('Payment not found');
+
+    // Validate input fields when present
+    if (input.amount !== undefined && input.amount <= 0) {
+      throw new Error('Payment amount must be greater than zero');
+    }
+    const validTypes = ['emi', 'prepayment', 'fee'];
+    if (input.paymentType && !validTypes.includes(input.paymentType)) {
+      throw new Error(`Invalid payment type. Must be one of: ${validTypes.join(', ')}`);
+    }
+    if (input.paymentDate && isNaN(Date.parse(input.paymentDate))) {
+      throw new Error('Invalid payment date');
+    }
 
     return prisma.loanPayment.update({
       where: { id: paymentId },

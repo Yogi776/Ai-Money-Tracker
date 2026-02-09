@@ -142,7 +142,7 @@ export function calculateEMI(
   tenureMonths: number,
   interestType: 'reducing_balance' | 'simple_interest'
 ): number {
-  if (principal <= 0 || tenureMonths <= 0) return 0;
+  if (principal <= 0 || tenureMonths <= 0 || annualRate < 0) return 0;
 
   if (interestType === 'simple_interest') {
     const totalInterest = principal * (annualRate / 100) * (tenureMonths / 12);
@@ -160,6 +160,7 @@ export function calculateEMI(
  * Generate the full amortization schedule for a loan.
  */
 export function generateAmortizationSchedule(loan: LoanInput): AmortizationRow[] {
+  if (loan.principalAmount <= 0 || loan.tenureMonths <= 0 || loan.interestRateAnnual < 0) return [];
   const rows: AmortizationRow[] = [];
   const emi = calculateEMI(loan.principalAmount, loan.interestRateAnnual, loan.tenureMonths, loan.interestType);
 
@@ -397,13 +398,20 @@ export function computeLoanDashboard(
       }
     }
   } else {
-    // Simple interest: proportional split
+    // Simple interest: derive months paid from total EMI payments vs expected EMI
     const totalInterestFull = loan.principalAmount * (loan.interestRateAnnual / 100) * (loan.tenureMonths / 12);
     const monthlyInterest = totalInterestFull / loan.tenureMonths;
     const monthlyPrincipal = loan.principalAmount / loan.tenureMonths;
-    const monthsPaid = Math.min(emiPayments.length, loan.tenureMonths);
+    const emiOnly = emiPayments.filter(p => p.paymentType === 'emi');
+    const prepayments = emiPayments.filter(p => p.paymentType === 'prepayment');
+    const emiTotalPaid = emiOnly.reduce((s, p) => s + p.amount, 0);
+    const expectedEmi = emi > 0 ? emi : 1;
+    const monthsPaid = Math.min(Math.round(emiTotalPaid / expectedEmi), loan.tenureMonths);
     interestPaidToDate = monthlyInterest * monthsPaid;
     principalPaidToDate = monthlyPrincipal * monthsPaid;
+    // Prepayments go entirely to principal
+    const prepaymentTotal = prepayments.reduce((s, p) => s + p.amount, 0);
+    principalPaidToDate += prepaymentTotal;
     remainingFromPayments = Math.max(0, loan.principalAmount - principalPaidToDate);
   }
 
@@ -545,9 +553,10 @@ function generateSimulatedSchedule(
 export function calculateEMIForTargetTenure(
   principal: number,
   annualRate: number,
-  targetTenureMonths: number
+  targetTenureMonths: number,
+  interestType: 'reducing_balance' | 'simple_interest' = 'reducing_balance'
 ): number {
-  return calculateEMI(principal, annualRate, targetTenureMonths, 'reducing_balance');
+  return calculateEMI(principal, annualRate, targetTenureMonths, interestType);
 }
 
 /**
@@ -572,8 +581,10 @@ export function calculateTenureForIncreasedEMI(
   if (loan.interestType === 'simple_interest') {
     const totalInterest = loan.principalAmount * (loan.interestRateAnnual / 100) * (loan.tenureMonths / 12);
     const totalPayable = loan.principalAmount + totalInterest;
-    const months = Math.ceil(totalPayable / newEMI);
-    return { tenureMonths: months, schedule: [] };
+    const months = Math.max(1, Math.ceil(totalPayable / newEMI));
+    const newLoan: LoanInput = { ...loan, tenureMonths: months };
+    const schedule = generateAmortizationSchedule(newLoan);
+    return { tenureMonths: months, schedule };
   }
 
   const r = loan.interestRateAnnual / 12 / 100;
@@ -704,6 +715,26 @@ export function compareScenarios(
 }
 
 /**
+ * Build a TenureSide summary for a given loan and tenure.
+ * Shared helper used by compareTenures and computeTenureSavingsGrid.
+ */
+function buildTenureSide(loan: LoanInput, tenure: number): TenureSide {
+  const emi = calculateEMI(loan.principalAmount, loan.interestRateAnnual, tenure, loan.interestType);
+  const tempLoan: LoanInput = { ...loan, tenureMonths: tenure };
+  const schedule = generateAmortizationSchedule(tempLoan);
+  const totalInterest = schedule.reduce((s, row) => s + row.interestComponent, 0);
+  const totalPayable = loan.principalAmount + totalInterest;
+  const closeDate = schedule.length > 0 ? schedule[schedule.length - 1].paymentDate : loan.startDate;
+  return {
+    tenureMonths: tenure,
+    emi: r2(emi),
+    totalInterest: r2(totalInterest),
+    totalPayable: r2(totalPayable),
+    closeDate,
+  };
+}
+
+/**
  * Compare two tenure options for the same loan side-by-side.
  * Returns EMI, total interest, total payable, close date, and deltas.
  */
@@ -712,24 +743,8 @@ export function compareTenures(
   tenureA: number,
   tenureB: number
 ): TenureComparison {
-  function buildSide(tenure: number): TenureSide {
-    const emi = calculateEMI(loan.principalAmount, loan.interestRateAnnual, tenure, loan.interestType);
-    const tempLoan: LoanInput = { ...loan, tenureMonths: tenure };
-    const schedule = generateAmortizationSchedule(tempLoan);
-    const totalInterest = schedule.reduce((s, row) => s + row.interestComponent, 0);
-    const totalPayable = loan.principalAmount + totalInterest;
-    const closeDate = schedule.length > 0 ? schedule[schedule.length - 1].paymentDate : loan.startDate;
-    return {
-      tenureMonths: tenure,
-      emi: r2(emi),
-      totalInterest: r2(totalInterest),
-      totalPayable: r2(totalPayable),
-      closeDate,
-    };
-  }
-
-  const sideA = buildSide(tenureA);
-  const sideB = buildSide(tenureB);
+  const sideA = buildTenureSide(loan, tenureA);
+  const sideB = buildTenureSide(loan, tenureB);
 
   const emiDifference = r2(Math.abs(sideA.emi - sideB.emi));
   const interestSaved = r2(Math.abs(sideA.totalInterest - sideB.totalInterest));
@@ -759,30 +774,14 @@ export function computeTenureSavingsGrid(
   loan: LoanInput,
   offsets: number[] = [3, 5, 7, 10]
 ): TenureSavingsGrid {
-  function buildSide(tenure: number): TenureSide {
-    const emi = calculateEMI(loan.principalAmount, loan.interestRateAnnual, tenure, loan.interestType);
-    const tempLoan: LoanInput = { ...loan, tenureMonths: tenure };
-    const schedule = generateAmortizationSchedule(tempLoan);
-    const totalInterest = schedule.reduce((s, row) => s + row.interestComponent, 0);
-    const totalPayable = loan.principalAmount + totalInterest;
-    const closeDate = schedule.length > 0 ? schedule[schedule.length - 1].paymentDate : loan.startDate;
-    return {
-      tenureMonths: tenure,
-      emi: r2(emi),
-      totalInterest: r2(totalInterest),
-      totalPayable: r2(totalPayable),
-      closeDate,
-    };
-  }
-
-  const baseline = buildSide(loan.tenureMonths);
+  const baseline = buildTenureSide(loan, loan.tenureMonths);
   const rows: TenureSavingsRow[] = [];
 
   for (const offsetYears of offsets) {
     const reducedMonths = loan.tenureMonths - offsetYears * 12;
     if (reducedMonths <= 0) continue; // skip impossible reductions
 
-    const side = buildSide(reducedMonths);
+    const side = buildTenureSide(loan, reducedMonths);
     rows.push({
       offsetYears,
       tenureMonths: reducedMonths,
