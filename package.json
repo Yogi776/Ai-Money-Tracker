@@ -1,0 +1,47 @@
+{
+  "name": "ai-money-tracker",
+  "version": "2.0.0",
+  "private": true,
+  "description": "AI-powered personal finance platform - monorepo",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "packageManager": "pnpm@9.15.4",
+  "scripts": {
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "lint": "turbo lint",
+    "typecheck": "turbo typecheck",
+    "test": "turbo test",
+    "test:integration": "turbo test:integration",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,yaml,yml}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,yaml,yml}\"",
+    "clean": "turbo clean && rm -rf node_modules .turbo",
+    "db:generate": "turbo db:generate",
+    "db:migrate": "pnpm --filter @money-tracker/db db:migrate",
+    "db:migrate:deploy": "pnpm --filter @money-tracker/db db:migrate:deploy",
+    "db:push": "pnpm --filter @money-tracker/db db:push",
+    "db:studio": "pnpm --filter @money-tracker/db db:studio",
+    "db:seed": "pnpm --filter @money-tracker/db db:seed",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^19.6.1",
+    "@commitlint/config-conventional": "^19.6.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^15.4.3",
+    "prettier": "^3.3.3",
+    "turbo": "^2.3.3",
+    "typescript": "^5.6.3"
+  },
+  "lint-staged": {
+    "*.{ts,tsx}": [
+      "prettier --write",
+      "eslint --fix"
+    ],
+    "*.{json,md,yaml,yml}": [
+      "prettier --write"
+    ]
+  }
+}

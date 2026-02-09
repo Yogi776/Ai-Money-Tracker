@@ -38,7 +38,7 @@ services:
 
   backend:
     build:
-      context: ../backend
+      context: ../apps/api-legacy
       dockerfile: Dockerfile
       target: development
     container_name: money-tracker-backend
@@ -67,9 +67,9 @@ services:
     ports:
       - "4000:4000"
     volumes:
-      - ../backend/src:/app/src:ro
-      - ../backend/prisma:/app/prisma
-      - ../backend/scripts:/app/scripts:ro
+      - ../apps/api-legacy/src:/app/src:ro
+      - ../apps/api-legacy/prisma:/app/prisma
+      - ../apps/api-legacy/scripts:/app/scripts:ro
       - ./init.sql:/app/infra/init.sql:ro
     depends_on:
       postgres:
@@ -82,7 +82,7 @@ services:
   # One-time setup service (runs migrations, RLS, and seed)
   backend-setup:
     build:
-      context: ../backend
+      context: ../apps/api-legacy
       dockerfile: Dockerfile
       target: development
     container_name: money-tracker-setup
@@ -96,8 +96,8 @@ services:
       DB_NAME: ${POSTGRES_DB:-moneytracker}
       SEED_DATABASE: "true"
     volumes:
-      - ../backend/prisma:/app/prisma
-      - ../backend/scripts:/app/scripts:ro
+      - ../apps/api-legacy/prisma:/app/prisma
+      - ../apps/api-legacy/scripts:/app/scripts:ro
       - ./init.sql:/app/infra/init.sql:ro
     depends_on:
       postgres:

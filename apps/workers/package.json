@@ -1,0 +1,31 @@
+{
+  "name": "@money-tracker/workers",
+  "version": "2.0.0",
+  "private": true,
+  "description": "AI Money Tracker - Background Workers",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/main.js",
+    "start:dev": "tsx watch src/main.ts",
+    "lint": "eslint src --ext .ts",
+    "typecheck": "tsc --noEmit",
+    "test": "jest"
+  },
+  "dependencies": {
+    "@money-tracker/config": "workspace:*",
+    "@money-tracker/db": "workspace:*",
+    "@money-tracker/domain": "workspace:*",
+    "@money-tracker/logger": "workspace:*",
+    "@money-tracker/observability": "workspace:*",
+    "bullmq": "^5.34.0",
+    "ioredis": "^5.4.2"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3",
+    "@types/node": "^22.9.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

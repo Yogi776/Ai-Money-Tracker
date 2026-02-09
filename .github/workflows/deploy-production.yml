@@ -1,0 +1,138 @@
+name: Deploy Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "deploy" to confirm production deployment'
+        required: true
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-south-1
+  ECS_CLUSTER: money-tracker-production
+  API_SERVICE: api
+  WORKER_SERVICE: workers
+
+jobs:
+  validate:
+    name: Validate Deployment
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate confirmation
+        if: github.event.inputs.confirm != 'deploy'
+        run: |
+          echo "Deployment not confirmed. Input was: ${{ github.event.inputs.confirm }}"
+          exit 1
+
+      - name: Check deploy window
+        run: |
+          # Block deploys Friday 3PM - Monday 9AM IST
+          DAY=$(TZ='Asia/Kolkata' date +%u)
+          HOUR=$(TZ='Asia/Kolkata' date +%H)
+          if [ "$DAY" -eq 5 ] && [ "$HOUR" -ge 15 ]; then
+            echo "Deploy freeze: Friday after 3PM IST"
+            exit 1
+          elif [ "$DAY" -eq 6 ] || [ "$DAY" -eq 7 ]; then
+            echo "Deploy freeze: Weekend"
+            exit 1
+          elif [ "$DAY" -eq 1 ] && [ "$HOUR" -lt 9 ]; then
+            echo "Deploy freeze: Monday before 9AM IST"
+            exit 1
+          fi
+
+  migrate:
+    name: Run Migrations
+    needs: [validate]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '9.15.4'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @money-tracker/db db:generate
+
+      - name: Run database migrations (with advisory lock)
+        run: pnpm --filter @money-tracker/db db:migrate:deploy
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+
+  deploy:
+    name: Deploy to Production (Blue/Green)
+    needs: [migrate]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy API service with circuit breaker
+        run: |
+          aws ecs update-service \
+            --cluster ${{ env.ECS_CLUSTER }} \
+            --service ${{ env.API_SERVICE }} \
+            --force-new-deployment \
+            --deployment-configuration "deploymentCircuitBreaker={enable=true,rollback=true},maximumPercent=200,minimumHealthyPercent=100"
+
+      - name: Wait for API stability
+        run: |
+          aws ecs wait services-stable \
+            --cluster ${{ env.ECS_CLUSTER }} \
+            --services ${{ env.API_SERVICE }}
+        timeout-minutes: 10
+
+      - name: Smoke test production
+        run: |
+          for i in 1 2 3 4 5; do
+            if curl -sf https://api.moneytracker.com/health/ready; then
+              echo "Health check passed (attempt $i)"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Health check failed after 5 attempts"
+          exit 1
+
+      - name: Deploy Worker service
+        run: |
+          aws ecs update-service \
+            --cluster ${{ env.ECS_CLUSTER }} \
+            --service ${{ env.WORKER_SERVICE }} \
+            --force-new-deployment
+
+      - name: Wait for Workers stability
+        run: |
+          aws ecs wait services-stable \
+            --cluster ${{ env.ECS_CLUSTER }} \
+            --services ${{ env.WORKER_SERVICE }}
+        timeout-minutes: 5
+
+  notify:
+    name: Notify
+    needs: [deploy]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deployment result
+        run: |
+          echo "Deployment to production: ${{ needs.deploy.result }}"
+          echo "Commit: ${{ github.sha }}"
+          echo "Actor: ${{ github.actor }}"
