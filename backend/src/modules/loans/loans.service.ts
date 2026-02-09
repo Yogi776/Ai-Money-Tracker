@@ -9,6 +9,7 @@ import {
   type TenureComparison,
   calculateEMI,
   generateAmortizationSchedule,
+  generatePaymentAwareSchedule,
   computeLoanDashboard,
   simulateExtraMonthlyPayment,
   simulateLumpSumPrepayment,
@@ -208,7 +209,30 @@ export const loansService = {
     const paymentRecords = toPaymentRecords(payments);
 
     const dashboard = computeLoanDashboard(loanInput, paymentRecords);
-    const schedule = generateAmortizationSchedule(loanInput);
+
+    // Use payment-aware schedule when actual payments exist
+    const schedule = paymentRecords.length > 0
+      ? generatePaymentAwareSchedule(loanInput, paymentRecords)
+      : generateAmortizationSchedule(loanInput);
+
+    // Update dashboard close date and remaining interest from the payment-aware schedule
+    if (schedule.length > 0) {
+      const projectedRows = schedule.filter(r => r.status === 'projected');
+      if (projectedRows.length > 0) {
+        dashboard.estimatedCloseDate = schedule[schedule.length - 1].paymentDate;
+        dashboard.remainingInterestEstimate = Math.round(
+          projectedRows.reduce((s, r) => s + r.interestComponent, 0) * 100
+        ) / 100;
+        dashboard.remainingBalance = Math.round(
+          (dashboard.remainingPrincipal + dashboard.remainingInterestEstimate) * 100
+        ) / 100;
+      } else if (paymentRecords.length > 0) {
+        // All payments made, no projected rows — loan is fully paid
+        dashboard.estimatedCloseDate = schedule[schedule.length - 1].paymentDate;
+        dashboard.remainingInterestEstimate = 0;
+        dashboard.remainingBalance = dashboard.remainingPrincipal;
+      }
+    }
 
     return { loan, dashboard, schedule };
   },

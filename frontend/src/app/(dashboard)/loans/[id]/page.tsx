@@ -255,12 +255,13 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
 
   const totalYears = Math.ceil(schedule.length / 12);
 
-  // Dynamic KPIs
-  const emiPayments = useMemo(() => payments.filter(p => p.paymentType === 'emi'), [payments]);
-  const emisPaid = emiPayments.length;
-  const totalEMIs = loan?.tenureMonths ?? 0;
-  const emisLeft = Math.max(0, totalEMIs - emisPaid);
-  const remainingMonths = dashboard && dashboard.emi > 0 ? Math.ceil(dashboard.remainingPrincipal / dashboard.emi) : 0;
+  // Dynamic KPIs — derive from schedule status when available
+  const paidRows = useMemo(() => schedule.filter(r => r.status === 'paid'), [schedule]);
+  const projectedRows = useMemo(() => schedule.filter(r => r.status === 'projected'), [schedule]);
+  const emisPaid = paidRows.length;
+  const totalEMIs = schedule.length; // payment-aware total (may be shorter than original tenure)
+  const emisLeft = projectedRows.length;
+  const remainingMonths = emisLeft;
   const interestPaidPct = dashboard && dashboard.totalInterest > 0
     ? Math.min(100, +((dashboard.totalInterestPaidToDate / dashboard.totalInterest) * 100).toFixed(1))
     : 0;
@@ -496,8 +497,8 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
               <Line type="monotone" dataKey="cumPrincipal" stroke="hsl(var(--primary))" strokeWidth={2} dot={false} name="Planned Principal" />
               <Line type="monotone" dataKey="cumInterest" stroke="hsl(var(--destructive))" strokeWidth={2} dot={false} name="Planned Interest" />
               {/* Paid-to-date marker */}
-              {emisPaid > 0 && chartView === 'monthly' && (
-                <ReferenceLine x={`M${emisPaid}`} stroke="hsl(var(--primary))" strokeDasharray="4 4" strokeWidth={1.5} label={{ value: 'Now', position: 'top', fontSize: 10 }} />
+              {paidRows.length > 0 && chartView === 'monthly' && (
+                <ReferenceLine x={`M${paidRows.length}`} stroke="hsl(var(--primary))" strokeDasharray="4 4" strokeWidth={1.5} label={{ value: 'Now', position: 'top', fontSize: 10 }} />
               )}
             </LineChart>
           </ResponsiveContainer>
@@ -606,13 +607,22 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
       <div className="bg-card rounded-xl border overflow-hidden">
         <div className="px-4 py-3 border-b flex items-center justify-between">
           <h3 className="text-sm font-semibold">Amortization Schedule</h3>
-          <span className="text-xs text-muted-foreground">{schedule.length} months</span>
+          <div className="flex items-center gap-3">
+            {emisPaid > 0 && (
+              <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary">{emisPaid} paid</span>
+            )}
+            {emisLeft > 0 && (
+              <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{emisLeft} projected</span>
+            )}
+            <span className="text-xs text-muted-foreground">{schedule.length} total</span>
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b bg-muted/50">
                 <th className="px-3 py-2 text-left">#</th>
+                <th className="px-3 py-2 text-left">Status</th>
                 <th className="px-3 py-2 text-left">Date</th>
                 <th className="px-3 py-2 text-right">Opening</th>
                 <th className="px-3 py-2 text-right">EMI</th>
@@ -622,17 +632,39 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
               </tr>
             </thead>
             <tbody>
-              {amortSlice.map(row => (
-                <tr key={row.monthNumber} className={`border-b hover:bg-muted/30 ${row.monthNumber <= emisPaid ? 'bg-primary/5' : ''}`}>
-                  <td className="px-3 py-2">{row.monthNumber} {row.monthNumber <= emisPaid && <span className="text-[9px] text-primary">paid</span>}</td>
-                  <td className="px-3 py-2">{fmtDate(row.paymentDate)}</td>
-                  <td className="px-3 py-2 text-right">₹{fmt(row.openingPrincipal)}</td>
-                  <td className="px-3 py-2 text-right font-medium">₹{fmt(row.emiAmount)}</td>
-                  <td className="px-3 py-2 text-right text-destructive">₹{fmt(row.interestComponent)}</td>
-                  <td className="px-3 py-2 text-right text-primary">₹{fmt(row.principalComponent)}</td>
-                  <td className="px-3 py-2 text-right">₹{fmt(row.closingPrincipal)}</td>
-                </tr>
-              ))}
+              {amortSlice.map((row, idx) => {
+                const isPaid = row.status === 'paid';
+                const isFirstProjected = row.status === 'projected' &&
+                  (idx === 0 ? true : amortSlice[idx - 1]?.status === 'paid');
+
+                return (
+                  <>
+                    {isFirstProjected && (
+                      <tr key={`sep-${row.monthNumber}`} className="bg-amber-50 dark:bg-amber-900/10">
+                        <td colSpan={8} className="px-3 py-1.5 text-center text-[10px] font-semibold text-amber-700 dark:text-amber-400 tracking-wider uppercase">
+                          Projected from remaining principal ₹{fmt(row.openingPrincipal)}
+                        </td>
+                      </tr>
+                    )}
+                    <tr key={row.monthNumber} className={`border-b hover:bg-muted/30 ${isPaid ? 'bg-primary/5' : ''}`}>
+                      <td className="px-3 py-2">{row.monthNumber}</td>
+                      <td className="px-3 py-2">
+                        {isPaid ? (
+                          <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold text-primary bg-primary/10 px-1.5 py-0.5 rounded-full">Paid</span>
+                        ) : (
+                          <span className="inline-flex items-center gap-0.5 text-[9px] font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full">Est.</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2">{fmtDate(row.paymentDate)}</td>
+                      <td className="px-3 py-2 text-right">₹{fmt(row.openingPrincipal)}</td>
+                      <td className="px-3 py-2 text-right font-medium">₹{fmt(row.emiAmount)}</td>
+                      <td className="px-3 py-2 text-right text-destructive">₹{fmt(row.interestComponent)}</td>
+                      <td className="px-3 py-2 text-right text-primary">₹{fmt(row.principalComponent)}</td>
+                      <td className="px-3 py-2 text-right">₹{fmt(row.closingPrincipal)}</td>
+                    </tr>
+                  </>
+                );
+              })}
             </tbody>
           </table>
         </div>

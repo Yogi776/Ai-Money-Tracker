@@ -28,6 +28,7 @@ export interface AmortizationRow {
   closingPrincipal: number;
   cumulativeInterestPaid: number;
   cumulativePrincipalPaid: number;
+  status?: 'paid' | 'projected';
 }
 
 export interface LoanDashboardData {
@@ -202,6 +203,137 @@ export function generateAmortizationSchedule(loan: LoanInput): AmortizationRow[]
     });
     opening = closing;
   }
+  return rows;
+}
+
+/**
+ * Generate a payment-aware amortization schedule.
+ * Phase 1: walk through actual payments to build "paid" rows.
+ * Phase 2: from the remaining principal, project the rest of the schedule.
+ */
+export function generatePaymentAwareSchedule(
+  loan: LoanInput,
+  payments: PaymentRecord[]
+): AmortizationRow[] {
+  const relevantPayments = payments
+    .filter(p => p.paymentType === 'emi' || p.paymentType === 'prepayment')
+    .sort((a, b) => a.paymentDate.localeCompare(b.paymentDate));
+
+  if (relevantPayments.length === 0) {
+    return generateAmortizationSchedule(loan);
+  }
+
+  const rows: AmortizationRow[] = [];
+  let remaining = loan.principalAmount;
+  let cumulativeInterest = 0;
+  let cumulativePrincipal = 0;
+  const monthlyRate = loan.interestRateAnnual / 12 / 100;
+
+  // ── Phase 1: Paid rows ────────────────────────────────────
+  for (let i = 0; i < relevantPayments.length; i++) {
+    const payment = relevantPayments[i];
+    if (remaining <= 0.01) break;
+
+    let interestDue: number;
+    let principalPart: number;
+
+    if (loan.interestType === 'reducing_balance') {
+      interestDue = remaining * monthlyRate;
+      principalPart = Math.max(0, Math.min(payment.amount - interestDue, remaining));
+    } else {
+      // Simple interest: fixed split per month
+      const totalInterest = loan.principalAmount * (loan.interestRateAnnual / 100) * (loan.tenureMonths / 12);
+      interestDue = totalInterest / loan.tenureMonths;
+      principalPart = Math.max(0, Math.min(payment.amount - interestDue, remaining));
+    }
+
+    const closing = Math.max(0, remaining - principalPart);
+    cumulativeInterest += interestDue;
+    cumulativePrincipal += principalPart;
+
+    rows.push({
+      monthNumber: i + 1,
+      paymentDate: typeof payment.paymentDate === 'string'
+        ? payment.paymentDate.split('T')[0]
+        : payment.paymentDate,
+      openingPrincipal: r2(remaining),
+      emiAmount: r2(payment.amount),
+      interestComponent: r2(interestDue),
+      principalComponent: r2(principalPart),
+      closingPrincipal: r2(closing),
+      cumulativeInterestPaid: r2(cumulativeInterest),
+      cumulativePrincipalPaid: r2(cumulativePrincipal),
+      status: 'paid',
+    });
+
+    remaining = closing;
+  }
+
+  // ── Phase 2: Projected rows from remaining principal ──────
+  if (remaining > 0.01) {
+    const paidMonths = rows.length;
+    const remainingTenure = Math.max(1, loan.tenureMonths - paidMonths);
+
+    // Recalculate EMI for remaining principal & remaining tenure
+    const projectedEMI = calculateEMI(remaining, loan.interestRateAnnual, remainingTenure, loan.interestType);
+
+    if (loan.interestType === 'simple_interest') {
+      const totalInterestRemaining = remaining * (loan.interestRateAnnual / 100) * (remainingTenure / 12);
+      const monthlyInterest = totalInterestRemaining / remainingTenure;
+      const monthlyPrincipal = remaining / remainingTenure;
+
+      for (let m = 1; m <= remainingTenure && remaining > 0.01; m++) {
+        const actualPrincipal = Math.min(monthlyPrincipal, remaining);
+        const closing = Math.max(0, remaining - actualPrincipal);
+        cumulativeInterest += monthlyInterest;
+        cumulativePrincipal += actualPrincipal;
+
+        rows.push({
+          monthNumber: paidMonths + m,
+          paymentDate: getPaymentDate(loan.startDate, paidMonths + m, loan.emiDayOfMonth),
+          openingPrincipal: r2(remaining),
+          emiAmount: r2(projectedEMI),
+          interestComponent: r2(monthlyInterest),
+          principalComponent: r2(actualPrincipal),
+          closingPrincipal: r2(closing),
+          cumulativeInterestPaid: r2(cumulativeInterest),
+          cumulativePrincipalPaid: r2(cumulativePrincipal),
+          status: 'projected',
+        });
+        remaining = closing;
+      }
+    } else {
+      // Reducing balance projection
+      const maxMonths = 600;
+      for (let m = 1; m <= maxMonths && remaining > 0.01; m++) {
+        const interest = remaining * monthlyRate;
+        const isLast = m === remainingTenure || (remaining + interest) <= projectedEMI * 1.01;
+        const actualEmi = isLast ? remaining + interest : projectedEMI;
+        const principalPaid = Math.min(actualEmi - interest, remaining);
+        const closing = Math.max(0, remaining - principalPaid);
+
+        cumulativeInterest += interest;
+        cumulativePrincipal += principalPaid;
+
+        rows.push({
+          monthNumber: paidMonths + m,
+          paymentDate: getPaymentDate(loan.startDate, paidMonths + m, loan.emiDayOfMonth),
+          openingPrincipal: r2(remaining),
+          emiAmount: r2(actualEmi),
+          interestComponent: r2(interest),
+          principalComponent: r2(principalPaid),
+          closingPrincipal: r2(closing),
+          cumulativeInterestPaid: r2(cumulativeInterest),
+          cumulativePrincipalPaid: r2(cumulativePrincipal),
+          status: 'projected',
+        });
+
+        remaining = closing;
+        if (isLast) break;
+      }
+    }
+  }
+
   return rows;
 }
 

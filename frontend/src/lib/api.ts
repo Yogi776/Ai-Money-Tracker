@@ -1443,6 +1443,7 @@ export interface AmortizationRow {
   closingPrincipal: number;
   cumulativeInterestPaid: number;
   cumulativePrincipalPaid: number;
+  status?: 'paid' | 'projected';
 }
 
 export interface CreateLoanInput {
