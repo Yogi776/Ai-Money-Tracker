@@ -341,7 +341,7 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
       </div>
 
       {/* Loan Optimization Panel */}
-      <LoanOptimizationPanel loanId={id} />
+      <LoanOptimizationPanel loanId={id} currentTenure={loan.tenureMonths} />
 
       {/* Payment Dialog */}
       <AddPaymentDialog open={paymentDialogOpen} onOpenChange={setPaymentDialogOpen} loanId={id} startDate={typeof loan.startDate === 'string' ? loan.startDate : ''} />

@@ -71,6 +71,23 @@ export interface PaymentRecord {
   paymentType: 'emi' | 'prepayment' | 'fee';
 }
 
+export interface TenureSide {
+  tenureMonths: number;
+  emi: number;
+  totalInterest: number;
+  totalPayable: number;
+  closeDate: string;
+}
+
+export interface TenureComparison {
+  tenureA: TenureSide;
+  tenureB: TenureSide;
+  emiDifference: number;
+  interestSaved: number;
+  monthsSaved: number;
+  recommendation: string;
+}
+
 // ─── Rounding ───────────────────────────────────────────────────
 
 function r2(n: number): number {
@@ -525,6 +542,53 @@ export function compareScenarios(
   }
 
   return { baseline, scenarios: sorted, bestScenario: best, bestExplanation };
+}
+
+/**
+ * Compare two tenure options for the same loan side-by-side.
+ * Returns EMI, total interest, total payable, close date, and deltas.
+ */
+export function compareTenures(
+  loan: LoanInput,
+  tenureA: number,
+  tenureB: number
+): TenureComparison {
+  function buildSide(tenure: number): TenureSide {
+    const emi = calculateEMI(loan.principalAmount, loan.interestRateAnnual, tenure, loan.interestType);
+    const tempLoan: LoanInput = { ...loan, tenureMonths: tenure };
+    const schedule = generateAmortizationSchedule(tempLoan);
+    const totalInterest = schedule.reduce((s, row) => s + row.interestComponent, 0);
+    const totalPayable = loan.principalAmount + totalInterest;
+    const closeDate = schedule.length > 0 ? schedule[schedule.length - 1].paymentDate : loan.startDate;
+    return {
+      tenureMonths: tenure,
+      emi: r2(emi),
+      totalInterest: r2(totalInterest),
+      totalPayable: r2(totalPayable),
+      closeDate,
+    };
+  }
+
+  const sideA = buildSide(tenureA);
+  const sideB = buildSide(tenureB);
+
+  const emiDifference = r2(Math.abs(sideA.emi - sideB.emi));
+  const interestSaved = r2(Math.abs(sideA.totalInterest - sideB.totalInterest));
+  const monthsSaved = Math.abs(tenureA - tenureB);
+
+  // Build a human-readable recommendation
+  const shorter = tenureA < tenureB ? 'A' : tenureA > tenureB ? 'B' : null;
+  let recommendation: string;
+  if (!shorter) {
+    recommendation = 'Both tenures are identical — no difference in EMI or interest.';
+  } else {
+    const shorterSide = shorter === 'A' ? sideA : sideB;
+    const longerSide = shorter === 'A' ? sideB : sideA;
+    const emiIncrease = r2(shorterSide.emi - longerSide.emi);
+    recommendation = `Tenure ${shorter} (${shorterSide.tenureMonths} months) saves ₹${interestSaved.toLocaleString('en-IN')} in interest but requires ₹${emiIncrease.toLocaleString('en-IN')}/month higher EMI.`;
+  }
+
+  return { tenureA: sideA, tenureB: sideB, emiDifference, interestSaved, monthsSaved, recommendation };
 }
 
 /**

@@ -19,6 +19,7 @@ import { expenseAgent } from './expense-agent.js';
 import { getDailySummary, getFrequentCategories } from './expense-tools.js';
 import { getDailyAnalytics } from './daily-analytics.js';
 import { conversationStateManager } from './conversation-state.js';
+import { getGreeting, getIdleQuickReplies } from './prompts.js';
 import { logger } from '../../../utils/logger.js';
 
 const router = Router();
@@ -49,6 +50,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
       reply: response.text,
       data: response.data || null,
       state: response.state,
+      microTip: response.data?.microTip || null,
     });
   } catch (error) {
     next(error);
@@ -119,6 +121,40 @@ router.get('/analytics', async (req: Request, res: Response, next: NextFunction)
     const userId = requireAuth(req);
     const analytics = await getDailyAnalytics(userId);
     res.json(analytics);
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * GET /api/v1/chat/greeting
+ * Dynamic, context-aware greeting for the Smart Tracker.
+ * Returns personalized greeting based on time of day, today's stats, and streak.
+ */
+router.get('/greeting', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = requireAuth(req);
+
+    // Get today's analytics for context
+    let todayCount = 0;
+    let todayTotal = 0;
+    try {
+      const analytics = await getDailyAnalytics(userId);
+      todayCount = analytics.today.count;
+      todayTotal = analytics.today.total;
+    } catch { /* use defaults */ }
+
+    const isReturning = todayCount > 0;
+
+    const greeting = getGreeting({
+      todayCount,
+      todayTotal,
+      isReturning,
+    });
+
+    const quickReplies = getIdleQuickReplies();
+
+    res.json({ greeting, quickReplies, todayCount, todayTotal });
   } catch (error) {
     next(error);
   }

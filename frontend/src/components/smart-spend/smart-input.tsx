@@ -44,6 +44,17 @@ function detectPreview(text: string): { amount?: string; category?: string } | n
   return result.amount || result.category ? result : null;
 }
 
+// Rotating placeholder pool for IDLE state
+const IDLE_PLACEHOLDERS = [
+  'Type "lunch 200" or tap categories above...',
+  'What did you spend on? e.g. "groceries 800"',
+  '"coffee 50 and metro 30" — I handle multiple!',
+  '"lunch with team 450 at restaurant"',
+  '"uber 200, groceries 600" — list them all!',
+  'Tap a category or type "dinner 350"...',
+  '"petrol 500" or "recharge 399"...',
+];
+
 function getPlaceholder(state: string, hasCategories: boolean): string {
   if (hasCategories) {
     return 'Enter amounts: "200, 150" or "food=200, transport=150"';
@@ -56,15 +67,32 @@ function getPlaceholder(state: string, hasCategories: boolean): string {
     case 'AWAITING_CORRECTION_CHOICE':
       return 'Replace or add new?';
     default:
-      return 'Type "lunch 200" or tap categories above...';
+      // Return a rotating placeholder
+      return IDLE_PLACEHOLDERS[Math.floor(Date.now() / 10000) % IDLE_PLACEHOLDERS.length];
   }
 }
+
+// Conversation starter chips shown when idle
+const CONVERSATION_STARTERS = [
+  'What did I spend today?',
+  "How's my budget?",
+  "Log yesterday's expenses",
+];
 
 export function SmartInput({ onSend, isPending, conversationState, selectedCategories }: SmartInputProps) {
   const [input, setInput] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const preview = selectedCategories.length === 0 ? detectPreview(input) : null;
   const hasCategories = selectedCategories.length > 0;
+
+  // Force re-render for rotating placeholder
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (conversationState === 'IDLE' && !hasCategories) {
+      const interval = setInterval(() => setTick(t => t + 1), 10000);
+      return () => clearInterval(interval);
+    }
+  }, [conversationState, hasCategories]);
 
   // Focus input when categories change
   useEffect(() => {
@@ -107,6 +135,22 @@ export function SmartInput({ onSend, isPending, conversationState, selectedCateg
 
   return (
     <div className="space-y-1.5">
+      {/* Conversation starters (only when idle and no input) */}
+      {conversationState === 'IDLE' && !hasCategories && !input.trim() && (
+        <div className="flex items-center gap-1.5 px-2 flex-wrap">
+          {CONVERSATION_STARTERS.map((starter) => (
+            <button
+              key={starter}
+              onClick={() => onSend(starter)}
+              disabled={isPending}
+              className="px-2.5 py-1 rounded-full text-[10px] font-medium border border-dashed border-muted-foreground/30 text-muted-foreground hover:border-primary/40 hover:text-primary hover:bg-primary/5 transition-colors disabled:opacity-50"
+            >
+              {starter}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Selected categories as tags */}
       {hasCategories && (
         <div className="flex items-center gap-1.5 px-2 flex-wrap" role="status" aria-live="polite">

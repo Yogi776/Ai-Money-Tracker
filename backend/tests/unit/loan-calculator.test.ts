@@ -13,6 +13,7 @@ import {
   calculateInterestSavedForReducedTenure,
   computeNetSavings,
   compareScenarios,
+  compareTenures,
   generateTips,
   type LoanInput,
   type SimulationResult,
@@ -260,5 +261,52 @@ describe('generateTips', () => {
   it('should always include disclaimer', () => {
     const tips = generateTips(simpleLoan);
     expect(tips.some(t => t.includes('Estimates only'))).toBe(true);
+  });
+});
+
+// ─── Compare Tenures ─────────────────────────────────────────
+
+describe('compareTenures', () => {
+  it('should show shorter tenure has higher EMI but lower total interest', () => {
+    const result = compareTenures(homeLoan, 240, 180);
+    // Tenure A (240 months) should have lower EMI
+    expect(result.tenureA.emi).toBeLessThan(result.tenureB.emi);
+    // Tenure A (240 months) should have higher total interest
+    expect(result.tenureA.totalInterest).toBeGreaterThan(result.tenureB.totalInterest);
+  });
+
+  it('should compute correct interest saved and months saved', () => {
+    const result = compareTenures(homeLoan, 240, 180);
+    const expectedInterestDiff = Math.abs(result.tenureA.totalInterest - result.tenureB.totalInterest);
+    expect(result.interestSaved).toBeCloseTo(expectedInterestDiff, 0);
+    expect(result.monthsSaved).toBe(60);
+  });
+
+  it('should show zero differences when both tenures are identical', () => {
+    const result = compareTenures(homeLoan, 240, 240);
+    expect(result.emiDifference).toBe(0);
+    expect(result.interestSaved).toBe(0);
+    expect(result.monthsSaved).toBe(0);
+    expect(result.recommendation).toContain('identical');
+  });
+
+  it('should return correct close dates for each tenure', () => {
+    const result = compareTenures(homeLoan, 240, 120);
+    // Tenure A close date should be later than Tenure B
+    expect(new Date(result.tenureA.closeDate).getTime()).toBeGreaterThan(new Date(result.tenureB.closeDate).getTime());
+  });
+
+  it('should include a recommendation string', () => {
+    const result = compareTenures(homeLoan, 240, 180);
+    expect(result.recommendation).toBeTruthy();
+    expect(result.recommendation.length).toBeGreaterThan(10);
+    expect(result.recommendation).toContain('saves');
+  });
+
+  it('should work for simple interest loans', () => {
+    const result = compareTenures(simpleLoan, 60, 36);
+    expect(result.tenureA.emi).toBeLessThan(result.tenureB.emi);
+    expect(result.tenureA.totalInterest).toBeGreaterThan(result.tenureB.totalInterest);
+    expect(result.monthsSaved).toBe(24);
   });
 });

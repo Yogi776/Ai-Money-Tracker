@@ -697,6 +697,10 @@ class ApiClient {
     });
   }
 
+  async getChatGreeting() {
+    return this.request<ChatGreetingResponse>('/api/v1/chat/greeting');
+  }
+
   async getChatAnalytics() {
     return this.request<DailyAnalytics>('/api/v1/chat/analytics');
   }
@@ -748,6 +752,8 @@ class ApiClient {
     if (params.reduceMonths) query.set('reduceMonths', String(params.reduceMonths));
     if (params.increaseEmiBy) query.set('increaseEmiBy', String(params.increaseEmiBy));
     if (params.targetCloseDate) query.set('targetCloseDate', params.targetCloseDate);
+    if (params.tenureA) query.set('tenureA', String(params.tenureA));
+    if (params.tenureB) query.set('tenureB', String(params.tenureB));
     const qs = query.toString();
     return this.request<LoanRecommendations>(`/api/v1/loans/${id}/recommendations${qs ? `?${qs}` : ''}`);
   }
@@ -1315,14 +1321,23 @@ export interface MonthlyReview {
 export interface ChatResponse {
   reply: string;
   data: {
-    type: 'confirmation' | 'summary' | 'saved' | 'error' | 'question' | 'correction';
+    type: 'confirmation' | 'summary' | 'saved' | 'error' | 'question' | 'correction' | 'farewell';
     entries?: Array<{ category: string; amount: number; note?: string; id?: string }>;
     date?: string;
     total?: number;
     quickReplies?: string[];
     suggestedCategories?: string[];
+    microTip?: string;
   } | null;
   state: 'IDLE' | 'COLLECTING_MISSING_FIELDS' | 'AWAITING_CONFIRMATION' | 'AWAITING_CORRECTION_CHOICE' | 'SAVED';
+  microTip?: string | null;
+}
+
+export interface ChatGreetingResponse {
+  greeting: string;
+  quickReplies: string[];
+  todayCount: number;
+  todayTotal: number;
 }
 
 export interface ChatDailySummary {
@@ -1460,6 +1475,8 @@ export interface RecommendationParams {
   reduceMonths?: number;
   increaseEmiBy?: number;
   targetCloseDate?: string;
+  tenureA?: number;
+  tenureB?: number;
 }
 
 export interface LoanScenario {
@@ -1473,10 +1490,28 @@ export interface LoanScenario {
   netSavings: number;
 }
 
+export interface TenureSide {
+  tenureMonths: number;
+  emi: number;
+  totalInterest: number;
+  totalPayable: number;
+  closeDate: string;
+}
+
+export interface TenureComparison {
+  tenureA: TenureSide;
+  tenureB: TenureSide;
+  emiDifference: number;
+  interestSaved: number;
+  monthsSaved: number;
+  recommendation: string;
+}
+
 export interface LoanRecommendations {
   baseline: LoanScenario;
   scenarios: LoanScenario[];
   bestScenario: LoanScenario | null;
   bestExplanation: string;
   tips: string[];
+  tenureComparison?: TenureComparison;
 }

@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useCallback } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState, useCallback, useEffect } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ChatResponse } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
 import { RotateCcw, Zap } from 'lucide-react';
@@ -18,25 +18,67 @@ export interface ChatMessage {
   text: string;
   data?: ChatResponse['data'];
   state?: ChatResponse['state'];
+  microTip?: string | null;
 }
 
 // ─── Component ──────────────────────────────────────────────────
 
 export function SmartSpend() {
   const queryClient = useQueryClient();
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      role: 'assistant',
-      text: 'Hey! I\'m your Smart Tracker assistant. Type an expense like "lunch 200" or tap a category to get started.',
-      data: {
-        type: 'question',
-        quickReplies: ['Add expense', "Today's summary", 'Help'],
-      },
-      state: 'IDLE',
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversationState, setConversationState] = useState<string>('IDLE');
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [greetingLoaded, setGreetingLoaded] = useState(false);
+
+  // ─── Fetch dynamic greeting ────────────────────────────────
+
+  const { data: greetingData } = useQuery({
+    queryKey: queryKeys.chat.greeting(),
+    queryFn: () => api.getChatGreeting(),
+    staleTime: 5 * 60 * 1000, // 5 min cache
+    retry: 1,
+  });
+
+  // Set greeting as the first message once loaded
+  useEffect(() => {
+    if (greetingData && !greetingLoaded) {
+      setMessages([
+        {
+          role: 'assistant',
+          text: greetingData.greeting,
+          data: {
+            type: 'question',
+            quickReplies: greetingData.quickReplies,
+          },
+          state: 'IDLE',
+        },
+      ]);
+      setGreetingLoaded(true);
+    }
+  }, [greetingData, greetingLoaded]);
+
+  // Fallback if greeting API fails or takes too long
+  useEffect(() => {
+    if (!greetingLoaded && messages.length === 0) {
+      const timer = setTimeout(() => {
+        if (!greetingLoaded) {
+          setMessages([
+            {
+              role: 'assistant',
+              text: 'Hey! I\'m your Smart Tracker assistant. Type an expense like "lunch 200" or tap a category to get started.',
+              data: {
+                type: 'question',
+                quickReplies: ['Add expense', "Today's summary", 'Help'],
+              },
+              state: 'IDLE',
+            },
+          ]);
+          setGreetingLoaded(true);
+        }
+      }, 2000);
+      return () => clearTimeout(timer);
+    }
+  }, [greetingLoaded, messages.length]);
 
   // ─── Mutations ──────────────────────────────────────────────
 
@@ -48,6 +90,7 @@ export function SmartSpend() {
         text: response.reply,
         data: response.data,
         state: response.state,
+        microTip: response.microTip || response.data?.microTip,
       };
       setMessages((prev) => [...prev, assistantMsg]);
       setConversationState(response.state);
@@ -74,17 +117,10 @@ export function SmartSpend() {
   const resetMutation = useMutation({
     mutationFn: () => api.resetChat(),
     onSuccess: () => {
-      setMessages([
-        {
-          role: 'assistant',
-          text: 'Conversation reset. What would you like to log?',
-          data: {
-            type: 'question',
-            quickReplies: ['Add expense', "Today's summary", 'Help'],
-          },
-          state: 'IDLE',
-        },
-      ]);
+      // Refetch greeting for a fresh, dynamic message
+      setGreetingLoaded(false);
+      setMessages([]);
+      queryClient.invalidateQueries({ queryKey: queryKeys.chat.greeting() });
       setConversationState('IDLE');
     },
   });
@@ -128,7 +164,7 @@ export function SmartSpend() {
   return (
     <div className="flex flex-col h-full rounded-xl border bg-background shadow-sm overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-2.5 border-b bg-card">
+      <div className="flex items-center justify-between px-4 lg:px-6 py-2.5 border-b bg-card">
         <div className="flex items-center gap-2">
           <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
             <Zap className="h-4 w-4 text-primary" />
@@ -164,7 +200,7 @@ export function SmartSpend() {
       />
 
       {/* Bottom input area */}
-      <div className="border-t bg-card/50 p-2 space-y-2">
+      <div className="border-t bg-card/50 p-2 lg:p-4 space-y-2">
         <CategoryChips
           selected={selectedCategories}
           onToggle={handleCategoryToggle}

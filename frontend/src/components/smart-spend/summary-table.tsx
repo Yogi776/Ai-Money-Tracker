@@ -93,7 +93,7 @@ export function SummaryTable({ entries, date, total }: SummaryTableProps) {
                   />
                   <span className="text-sm font-medium truncate">{entry.category}</span>
                   {entry.note && (
-                    <span className="text-[10px] text-muted-foreground truncate max-w-[120px]">
+                    <span className="text-[10px] text-muted-foreground truncate max-w-[200px]">
                       ({entry.note})
                     </span>
                   )}

@@ -9,7 +9,7 @@
  *       edit   → COLLECTING_MISSING_FIELDS
  *       cancel → IDLE
  *
- * Handles: add, update, correct, delete, show summary.
+ * Handles: add, update, correct, delete, show summary, thanks, farewell, help.
  */
 
 import { logger } from '../../../utils/logger.js';
@@ -25,7 +25,19 @@ import {
   getDailySummary,
   getFrequentCategories,
 } from './expense-tools.js';
-import { QUESTION_TEMPLATES } from './prompts.js';
+import {
+  QUESTION_TEMPLATES,
+  getSaveResponse,
+  getCancelResponse,
+  getThanksResponse,
+  getFarewellResponse,
+  getHelpResponse,
+  getMicroTip,
+  getIdleQuickReplies,
+  getSavedQuickReplies,
+  getSummaryQuickReplies,
+} from './prompts.js';
+import { getTodayAnalytics } from './daily-analytics.js';
 
 // ─── Response type ──────────────────────────────────────────────
 
@@ -33,7 +45,7 @@ export interface ExpenseAgentResponse {
   text: string;
   /** Structured data for the frontend to render rich UI */
   data?: {
-    type: 'confirmation' | 'summary' | 'saved' | 'error' | 'question' | 'correction';
+    type: 'confirmation' | 'summary' | 'saved' | 'error' | 'question' | 'correction' | 'farewell';
     entries?: Array<{ category: string; amount: number; note?: string; id?: string }>;
     date?: string;
     total?: number;
@@ -41,9 +53,43 @@ export interface ExpenseAgentResponse {
     quickReplies?: string[];
     /** Suggested categories for selection */
     suggestedCategories?: string[];
+    /** Micro-tip to display below the message */
+    microTip?: string;
   };
   /** Current conversation state (for frontend state tracking) */
   state: ConversationState;
+}
+
+// ─── Social intent detection ─────────────────────────────────────
+
+const THANKS_PATTERNS = [
+  /^thank(s|\s*you)/i,
+  /^ty$/i,
+  /^thx$/i,
+  /^thanks?\s*(a\s*lot|so\s*much|buddy|pal|mate)?$/i,
+  /\bthank\s*you\b/i,
+];
+
+const FAREWELL_PATTERNS = [
+  /^(bye|goodbye|good\s*bye|see\s*ya|see\s*you|later|cya|ttyl)$/i,
+  /^(done|i'?m\s*done|that'?s\s*all|all\s*done|finished|nothing\s*else)$/i,
+  /^done\s*for\s*(now|today)$/i,
+  /^(good\s*night|gn|have\s*a\s*good)$/i,
+];
+
+const HELP_PATTERNS = [
+  /^help$/i,
+  /^how\s*(do|does|to)\b/i,
+  /^what\s*can\s*you\s*do/i,
+  /\bhelp\s*me\b/i,
+];
+
+function detectSocialIntent(text: string): 'thanks' | 'farewell' | 'help' | null {
+  const t = text.trim();
+  for (const p of THANKS_PATTERNS) { if (p.test(t)) return 'thanks'; }
+  for (const p of FAREWELL_PATTERNS) { if (p.test(t)) return 'farewell'; }
+  for (const p of HELP_PATTERNS) { if (p.test(t)) return 'help'; }
+  return null;
 }
 
 // ─── Agent ──────────────────────────────────────────────────────
@@ -54,6 +100,18 @@ export class ExpenseAgent {
    */
   async processMessage(userId: string, message: string): Promise<ExpenseAgentResponse> {
     const session = conversationStateManager.getSession(userId);
+
+    // Check for social intents first (thanks, bye, help) — applies in any state
+    const socialIntent = detectSocialIntent(message);
+    if (socialIntent && session.state === 'IDLE') {
+      return this.handleSocialIntent(userId, socialIntent);
+    }
+    // Also handle farewell/thanks in SAVED state
+    if (socialIntent && session.state === 'SAVED') {
+      conversationStateManager.resetSession(userId);
+      return this.handleSocialIntent(userId, socialIntent);
+    }
+
     const parsed = await expenseParser.parseWithAIFallback(message);
 
     logger.info({
@@ -86,6 +144,43 @@ export class ExpenseAgent {
       default:
         conversationStateManager.resetSession(userId);
         return this.reply('Something went wrong. Let\'s start fresh. How can I help?', 'IDLE');
+    }
+  }
+
+  // ─── Social intent handler ─────────────────────────────────────
+
+  private async handleSocialIntent(userId: string, intent: 'thanks' | 'farewell' | 'help'): Promise<ExpenseAgentResponse> {
+    switch (intent) {
+      case 'thanks':
+        return this.reply(
+          getThanksResponse(),
+          'IDLE',
+          { type: 'question', quickReplies: getIdleQuickReplies() }
+        );
+
+      case 'farewell': {
+        // Get today's stats for a personalized farewell
+        let todayCount = 0;
+        let todayTotal = 0;
+        try {
+          const todayData = await getTodayAnalytics(userId);
+          todayCount = todayData.count;
+          todayTotal = todayData.total;
+        } catch { /* ignore */ }
+
+        return this.reply(
+          getFarewellResponse({ todayCount, todayTotal }),
+          'IDLE',
+          { type: 'farewell' }
+        );
+      }
+
+      case 'help':
+        return this.reply(
+          getHelpResponse(),
+          'IDLE',
+          { type: 'question', quickReplies: ['Add expense', "Today's summary", 'Done for now'] }
+        );
     }
   }
 
@@ -127,14 +222,14 @@ export class ExpenseAgent {
         return this.reply(
           'I can help you log expenses, show summaries, or manage entries. Try something like:\n- "lunch 200 and metro 60"\n- "spent 500 on groceries"\n- "show today\'s expenses"',
           'IDLE',
-          { type: 'question', quickReplies: ['Add expense', 'Today\'s summary', 'Help'] }
+          { type: 'question', quickReplies: getIdleQuickReplies() }
         );
 
       default:
         return this.reply(
           'How can I help you with your expenses today?',
           'IDLE',
-          { type: 'question', quickReplies: ['Add expense', 'Today\'s summary'] }
+          { type: 'question', quickReplies: getIdleQuickReplies() }
         );
     }
   }
@@ -175,7 +270,7 @@ export class ExpenseAgent {
     // Check for cancel
     if (parsed.intent === 'confirm_cancel') {
       conversationStateManager.resetSession(userId);
-      return this.reply('Cancelled. No expenses saved. Anything else?', 'IDLE');
+      return this.reply(getCancelResponse(), 'IDLE', { type: 'question', quickReplies: getIdleQuickReplies() });
     }
 
     // Check if the user is providing a missing field value
@@ -274,7 +369,7 @@ export class ExpenseAgent {
 
       case 'confirm_cancel':
         conversationStateManager.resetSession(userId);
-        return this.reply('Cancelled. No expenses saved. Anything else?', 'IDLE');
+        return this.reply(getCancelResponse(), 'IDLE', { type: 'question', quickReplies: getIdleQuickReplies() });
 
       default: {
         // Maybe user is directly providing a correction like "food 300"
@@ -459,15 +554,39 @@ export class ExpenseAgent {
         );
       }
 
+      // Get today's context for a richer save response
+      let dayTotal = result.total;
+      let dayCount = result.savedCount;
+      let isFirstOfDay = false;
+      try {
+        const todayData = await getTodayAnalytics(userId);
+        dayTotal = todayData.total;
+        dayCount = todayData.count;
+        isFirstOfDay = todayData.count === result.savedCount; // these are the only ones today
+      } catch { /* use defaults */ }
+
+      const saveText = getSaveResponse({
+        count: result.savedCount,
+        total: result.total,
+        date,
+        dayTotal,
+        dayCount,
+        isFirstOfDay,
+      });
+
+      // Maybe append a micro-tip
+      const tip = getMicroTip();
+
       return this.reply(
-        QUESTION_TEMPLATES.savedRecap(result.savedCount, result.total, date),
+        saveText,
         'IDLE',
         {
           type: 'saved',
           entries: result.entries,
           date,
           total: result.total,
-          quickReplies: ['Add more', 'Today\'s summary', 'Done'],
+          quickReplies: getSavedQuickReplies(),
+          microTip: tip || undefined,
         }
       );
     } catch (err) {
@@ -504,7 +623,7 @@ export class ExpenseAgent {
           entries,
           date,
           total: summary.total,
-          quickReplies: ['Add expense', 'Yesterday\'s summary'],
+          quickReplies: getSummaryQuickReplies(),
         }
       );
     } catch (err) {

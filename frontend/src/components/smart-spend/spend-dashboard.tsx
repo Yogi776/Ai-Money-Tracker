@@ -35,7 +35,7 @@ const CHIP_BG = [
 ];
 
 export function SpendDashboard() {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
 
   const { data: analytics } = useQuery({
     queryKey: queryKeys.chat.analytics(),
@@ -53,7 +53,7 @@ export function SpendDashboard() {
       {/* Header toggle */}
       <button
         onClick={() => setExpanded(!expanded)}
-        className="flex items-center justify-between w-full px-4 py-3 text-left hover:bg-accent/50 transition-colors"
+        className="flex items-center justify-between w-full px-4 lg:px-6 py-3 text-left hover:bg-accent/50 transition-colors"
         aria-expanded={expanded}
         aria-label="Toggle spending summary"
       >
@@ -88,7 +88,7 @@ export function SpendDashboard() {
       </button>
 
       {expanded && (
-        <div className="px-4 pb-4 space-y-4">
+        <div className="px-4 lg:px-6 pb-4 space-y-4">
           {/* Donut chart + category list */}
           {today.categories.length > 0 ? (
             <div className="flex items-center gap-5">
@@ -156,40 +156,68 @@ export function SpendDashboard() {
             </div>
           )}
 
-          {/* Budget progress bars */}
+          {/* Budget Usage — full-width grid */}
           {budgetProgress.length > 0 && (
-            <div className="space-y-2.5 pt-1">
+            <div className="space-y-3 pt-1">
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
                 Budget Usage
               </p>
-              {budgetProgress.slice(0, 3).map((bp) => (
-                <div key={bp.categoryName}>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs font-medium">{bp.categoryName}</span>
-                    <span className="text-xs tabular-nums text-muted-foreground">
-                      ₹{bp.spent.toLocaleString('en-IN')}
-                      <span className="text-muted-foreground/50"> / ₹{bp.limit.toLocaleString('en-IN')}</span>
-                    </span>
-                  </div>
-                  <div className="h-2 rounded-full bg-muted overflow-hidden">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {budgetProgress.map((bp) => {
+                  const isOver = bp.percentage >= 100;
+                  const isWarning = bp.percentage >= 70 && bp.percentage < 100;
+                  const barColor = isOver
+                    ? 'bg-destructive'
+                    : isWarning
+                    ? 'bg-amber-500'
+                    : 'bg-primary';
+                  const badgeBg = isOver
+                    ? 'bg-destructive/10 text-destructive'
+                    : isWarning
+                    ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                    : 'bg-primary/10 text-primary';
+
+                  return (
                     <div
-                      className={`h-full rounded-full transition-all ${
-                        bp.percentage >= 90
-                          ? 'bg-destructive'
-                          : bp.percentage >= 70
-                          ? 'bg-warning'
-                          : 'bg-primary'
-                      }`}
-                      style={{ width: `${Math.min(bp.percentage, 100)}%` }}
-                    />
-                  </div>
-                  {bp.percentage >= 90 && (
-                    <p className="text-[11px] text-destructive mt-0.5">
-                      {bp.percentage >= 100 ? 'Over budget!' : 'Almost at limit'}
-                    </p>
-                  )}
-                </div>
-              ))}
+                      key={bp.categoryName}
+                      className="rounded-lg border bg-card p-3 space-y-2"
+                    >
+                      {/* Header: name + percentage badge */}
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-semibold truncate">{bp.categoryName}</span>
+                        <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${badgeBg}`}>
+                          {bp.percentage}%
+                        </span>
+                      </div>
+
+                      {/* Progress bar */}
+                      <div className="h-2.5 rounded-full bg-muted overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                          style={{ width: `${Math.min(bp.percentage, 100)}%` }}
+                        />
+                      </div>
+
+                      {/* Spent / Limit + remaining */}
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          ₹{bp.spent.toLocaleString('en-IN')}
+                          <span className="text-muted-foreground/50"> / ₹{bp.limit.toLocaleString('en-IN')}</span>
+                        </span>
+                        {isOver ? (
+                          <span className="text-[11px] font-medium text-destructive">
+                            Over by ₹{(bp.spent - bp.limit).toLocaleString('en-IN')}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-medium text-muted-foreground">
+                            ₹{(bp.limit - bp.spent).toLocaleString('en-IN')} left
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 

@@ -142,6 +142,7 @@ export const queryKeys = {
     all: ['chat'] as const,
     analytics: () => [...queryKeys.chat.all, 'analytics'] as const,
     categories: () => [...queryKeys.chat.all, 'categories'] as const,
+    greeting: () => [...queryKeys.chat.all, 'greeting'] as const,
   },
 
   // Reviews

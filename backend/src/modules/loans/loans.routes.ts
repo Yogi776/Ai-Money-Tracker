@@ -115,16 +115,19 @@ router.get('/:id/recommendations', async (req: Request, res: Response, next: Nex
       reduceMonths: req.query.reduceMonths ? Number(req.query.reduceMonths) : undefined,
       increaseEmiBy: req.query.increaseEmiBy ? Number(req.query.increaseEmiBy) : undefined,
       targetCloseDate: req.query.targetCloseDate as string | undefined,
+      tenureA: req.query.tenureA ? Number(req.query.tenureA) : undefined,
+      tenureB: req.query.tenureB ? Number(req.query.tenureB) : undefined,
     };
     const result = await loansService.getRecommendations(userId, String(req.params.id), params);
     // Strip schedule arrays to keep response size manageable
-    const { baseline, scenarios, bestScenario, bestExplanation, tips } = result;
+    const { baseline, scenarios, bestScenario, bestExplanation, tips, tenureComparison } = result;
     res.json({
       baseline: { ...baseline, schedule: undefined },
       scenarios: scenarios.map(s => ({ ...s, schedule: undefined })),
       bestScenario: bestScenario ? { ...bestScenario, schedule: undefined } : null,
       bestExplanation,
       tips,
+      tenureComparison,
     });
   } catch (error) {
     next(error);

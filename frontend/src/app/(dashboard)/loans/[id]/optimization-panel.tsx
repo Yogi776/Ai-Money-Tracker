@@ -3,14 +3,14 @@
 import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Calculator, TrendingUp, Calendar, Target, Zap, BarChart3,
+  Calculator, TrendingUp, Calendar, Target, Zap, BarChart3, GitCompareArrows,
   Sparkles, Lightbulb, AlertTriangle, Award, ChevronRight,
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Legend,
 } from 'recharts';
-import { api, type LoanScenario, type RecommendationParams } from '@/lib/api';
+import { api, type LoanScenario, type RecommendationParams, type TenureComparison } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
 
 function fmt(n: number | string): string {
@@ -23,7 +23,7 @@ function fmtDate(d: string): string {
 
 // ─── Tab types ──────────────────────────────────────────────
 
-type TabId = 'extra' | 'lumpsum' | 'tenure' | 'target' | 'increase' | 'compare';
+type TabId = 'extra' | 'lumpsum' | 'tenure' | 'target' | 'increase' | 'compareTenure' | 'compare';
 
 const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'extra', label: 'Extra Monthly', icon: <TrendingUp className="h-4 w-4" /> },
@@ -31,12 +31,13 @@ const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'tenure', label: 'Reduce Tenure', icon: <Calendar className="h-4 w-4" /> },
   { id: 'target', label: 'Target Close', icon: <Target className="h-4 w-4" /> },
   { id: 'increase', label: 'Increase EMI', icon: <Calculator className="h-4 w-4" /> },
+  { id: 'compareTenure', label: 'Compare Tenures', icon: <GitCompareArrows className="h-4 w-4" /> },
   { id: 'compare', label: 'Compare All', icon: <BarChart3 className="h-4 w-4" /> },
 ];
 
 // ─── Main Component ─────────────────────────────────────────
 
-export function LoanOptimizationPanel({ loanId }: { loanId: string }) {
+export function LoanOptimizationPanel({ loanId, currentTenure = 240 }: { loanId: string; currentTenure?: number }) {
   const [activeTab, setActiveTab] = useState<TabId>('extra');
 
   // Inputs for each calculator
@@ -46,6 +47,15 @@ export function LoanOptimizationPanel({ loanId }: { loanId: string }) {
   const [reduceMonths, setReduceMonths] = useState(12);
   const [targetCloseDate, setTargetCloseDate] = useState('');
   const [increaseEmiBy, setIncreaseEmiBy] = useState(1000);
+
+  // Tenure comparison inputs
+  const [tenureAValue, setTenureAValue] = useState(currentTenure);
+  const [tenureAUnit, setTenureAUnit] = useState<'months' | 'years'>(currentTenure % 12 === 0 ? 'years' : 'months');
+  const [tenureBValue, setTenureBValue] = useState(Math.max(12, currentTenure - 60));
+  const [tenureBUnit, setTenureBUnit] = useState<'months' | 'years'>((currentTenure - 60) % 12 === 0 ? 'years' : 'months');
+
+  const tenureAMonths = tenureAUnit === 'years' ? tenureAValue * 12 : tenureAValue;
+  const tenureBMonths = tenureBUnit === 'years' ? tenureBValue * 12 : tenureBValue;
 
   // Build params based on active tab or compare-all
   const params = useMemo((): RecommendationParams => {
@@ -59,6 +69,9 @@ export function LoanOptimizationPanel({ loanId }: { loanId: string }) {
         targetCloseDate: targetCloseDate || undefined,
       };
     }
+    if (activeTab === 'compareTenure') {
+      return { tenureA: tenureAMonths, tenureB: tenureBMonths };
+    }
     switch (activeTab) {
       case 'extra': return { extraPerMonth };
       case 'lumpsum': return { lumpSum, lumpSumMonth };
@@ -67,7 +80,7 @@ export function LoanOptimizationPanel({ loanId }: { loanId: string }) {
       case 'increase': return { increaseEmiBy };
       default: return {};
     }
-  }, [activeTab, extraPerMonth, lumpSum, lumpSumMonth, reduceMonths, targetCloseDate, increaseEmiBy]);
+  }, [activeTab, extraPerMonth, lumpSum, lumpSumMonth, reduceMonths, targetCloseDate, increaseEmiBy, tenureAMonths, tenureBMonths]);
 
   const hasParams = Object.values(params).some(v => v !== undefined && v !== '' && v !== 0);
 
@@ -137,6 +150,15 @@ export function LoanOptimizationPanel({ loanId }: { loanId: string }) {
         {activeTab === 'increase' && (
           <CalculatorInput label="Increase EMI by" value={increaseEmiBy} onChange={setIncreaseEmiBy} min={500} max={100000} step={500} prefix="₹" />
         )}
+        {activeTab === 'compareTenure' && (
+          <div className="space-y-4">
+            <p className="text-xs text-muted-foreground">Enter two tenure options to see a side-by-side comparison of EMI, total interest, and more.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <TenureInput label="Tenure A" value={tenureAValue} unit={tenureAUnit} onValueChange={setTenureAValue} onUnitChange={setTenureAUnit} />
+              <TenureInput label="Tenure B" value={tenureBValue} unit={tenureBUnit} onValueChange={setTenureBValue} onUnitChange={setTenureBUnit} />
+            </div>
+          </div>
+        )}
         {activeTab === 'compare' && (
           <div className="text-xs text-muted-foreground bg-muted/50 rounded-lg p-3 mb-3">
             Adjust values in other tabs, then switch here to compare all scenarios side-by-side.
@@ -153,8 +175,13 @@ export function LoanOptimizationPanel({ loanId }: { loanId: string }) {
 
         {data && !isLoading && (
           <div className="mt-4 space-y-4">
+            {/* Tenure Comparison Results */}
+            {activeTab === 'compareTenure' && data.tenureComparison && (
+              <TenureComparisonResult comparison={data.tenureComparison} />
+            )}
+
             {/* Scenario Results */}
-            {data.scenarios.length > 0 ? (
+            {activeTab !== 'compareTenure' && data.scenarios.length > 0 ? (
               <>
                 {activeTab !== 'compare' ? (
                   // Single scenario result
@@ -176,9 +203,9 @@ export function LoanOptimizationPanel({ loanId }: { loanId: string }) {
                   </div>
                 )}
               </>
-            ) : (
+            ) : activeTab !== 'compareTenure' ? (
               <div className="text-sm text-muted-foreground text-center py-4">Enter values above to see optimization results.</div>
-            )}
+            ) : null}
 
             {/* Tips */}
             {data.tips && data.tips.length > 0 && (
@@ -257,6 +284,99 @@ function MiniStat({ label, value, highlight }: { label: string; value: string; h
     <div>
       <p className="text-[10px] text-muted-foreground">{label}</p>
       <p className={`text-sm font-semibold ${highlight ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>{value}</p>
+    </div>
+  );
+}
+
+function TenureInput({
+  label, value, unit, onValueChange, onUnitChange,
+}: {
+  label: string; value: number; unit: 'months' | 'years';
+  onValueChange: (v: number) => void; onUnitChange: (u: 'months' | 'years') => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <label className="text-xs font-medium text-muted-foreground">{label}</label>
+      <div className="flex gap-2">
+        <input
+          type="number"
+          min={1}
+          max={unit === 'years' ? 40 : 480}
+          value={value}
+          onChange={e => onValueChange(Math.max(1, Number(e.target.value)))}
+          className="flex-1 px-3 py-2 rounded-md border bg-background text-sm"
+        />
+        <div className="flex rounded-md border overflow-hidden">
+          <button
+            onClick={() => {
+              if (unit !== 'months') {
+                onUnitChange('months');
+                onValueChange(value * 12);
+              }
+            }}
+            className={`px-3 py-2 text-xs font-medium transition-colors ${unit === 'months' ? 'bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-muted'}`}
+          >Mo</button>
+          <button
+            onClick={() => {
+              if (unit !== 'years') {
+                onUnitChange('years');
+                onValueChange(Math.max(1, Math.round(value / 12)));
+              }
+            }}
+            className={`px-3 py-2 text-xs font-medium transition-colors ${unit === 'years' ? 'bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-muted'}`}
+          >Yr</button>
+        </div>
+      </div>
+      <p className="text-[10px] text-muted-foreground">
+        {unit === 'years' ? `${value * 12} months` : value % 12 === 0 ? `${value / 12} years` : `${Math.floor(value / 12)}y ${value % 12}m`}
+      </p>
+    </div>
+  );
+}
+
+function TenureComparisonResult({ comparison }: { comparison: TenureComparison }) {
+  const { tenureA, tenureB, emiDifference, interestSaved, monthsSaved, recommendation } = comparison;
+
+  return (
+    <div className="space-y-4">
+      {/* Side-by-side cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <TenureSideCard label="Tenure A" side={tenureA} />
+        <TenureSideCard label="Tenure B" side={tenureB} />
+      </div>
+
+      {/* Delta summary */}
+      <div className="bg-muted/50 rounded-lg p-4">
+        <h4 className="text-xs font-semibold text-muted-foreground mb-3">Difference Summary</h4>
+        <div className="grid grid-cols-3 gap-3">
+          <MiniStat label="EMI Difference" value={`₹${fmt(emiDifference)}`} />
+          <MiniStat label="Interest Saved" value={`₹${fmt(interestSaved)}`} highlight />
+          <MiniStat label="Months Saved" value={`${monthsSaved}`} />
+        </div>
+      </div>
+
+      {/* Recommendation */}
+      <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
+        <div className="flex items-center gap-2 mb-1">
+          <Lightbulb className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+          <span className="text-sm font-semibold text-blue-700 dark:text-blue-300">Recommendation</span>
+        </div>
+        <p className="text-sm text-blue-700 dark:text-blue-300">{recommendation}</p>
+      </div>
+    </div>
+  );
+}
+
+function TenureSideCard({ label, side }: { label: string; side: TenureComparison['tenureA'] }) {
+  return (
+    <div className="bg-card border rounded-lg p-4 space-y-3">
+      <h4 className="text-sm font-semibold">{label} — {side.tenureMonths} months {side.tenureMonths % 12 === 0 ? `(${side.tenureMonths / 12} years)` : ''}</h4>
+      <div className="grid grid-cols-2 gap-3">
+        <MiniStat label="EMI" value={`₹${fmt(side.emi)}`} />
+        <MiniStat label="Total Interest" value={`₹${fmt(side.totalInterest)}`} />
+        <MiniStat label="Total Payable" value={`₹${fmt(side.totalPayable)}`} />
+        <MiniStat label="Close Date" value={fmtDate(side.closeDate)} />
+      </div>
     </div>
   );
 }

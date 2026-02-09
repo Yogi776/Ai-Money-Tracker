@@ -6,6 +6,7 @@ import { prisma } from '../../config/database.js';
 import {
   type LoanInput,
   type PaymentRecord,
+  type TenureComparison,
   calculateEMI,
   generateAmortizationSchedule,
   computeLoanDashboard,
@@ -16,6 +17,7 @@ import {
   calculateInterestSavedForReducedTenure,
   buildSimulationResult,
   compareScenarios,
+  compareTenures,
   generateTips,
 } from './loan-calculator.js';
 
@@ -51,6 +53,8 @@ export interface RecommendationParams {
   reduceMonths?: number;
   increaseEmiBy?: number;
   targetCloseDate?: string;
+  tenureA?: number;
+  tenureB?: number;
 }
 
 // ─── Helpers ────────────────────────────────────────────────────
@@ -281,6 +285,12 @@ export const loansService = {
     const comparison = compareScenarios(baseline, scenarios);
     const tips = generateTips(loanInput);
 
-    return { ...comparison, tips };
+    // F) Tenure comparison
+    let tenureComparison: TenureComparison | undefined;
+    if (params.tenureA && params.tenureB && params.tenureA > 0 && params.tenureB > 0) {
+      tenureComparison = compareTenures(loanInput, params.tenureA, params.tenureB);
+    }
+
+    return { ...comparison, tips, tenureComparison };
   },
 };
