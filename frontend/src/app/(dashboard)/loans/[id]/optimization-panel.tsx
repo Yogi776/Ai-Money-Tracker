@@ -1,10 +1,10 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Calculator, TrendingUp, Calendar, Target, Zap, BarChart3, GitCompareArrows,
-  Sparkles, Lightbulb, AlertTriangle, Award, ChevronRight,
+  Sparkles, Lightbulb, AlertTriangle, Award, ChevronRight, ChevronLeft,
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -39,6 +39,23 @@ const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
 
 export function LoanOptimizationPanel({ loanId, currentTenure = 240 }: { loanId: string; currentTenure?: number }) {
   const [activeTab, setActiveTab] = useState<TabId>('extra');
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const [showLeftFade, setShowLeftFade] = useState(false);
+  const [showRightFade, setShowRightFade] = useState(false);
+
+  // Scroll indicators for tabs
+  useEffect(() => {
+    const el = tabsRef.current;
+    if (!el) return;
+    const check = () => {
+      setShowLeftFade(el.scrollLeft > 8);
+      setShowRightFade(el.scrollLeft + el.clientWidth < el.scrollWidth - 8);
+    };
+    check();
+    el.addEventListener('scroll', check, { passive: true });
+    window.addEventListener('resize', check);
+    return () => { el.removeEventListener('scroll', check); window.removeEventListener('resize', check); };
+  }, []);
 
   // Inputs for each calculator
   const [extraPerMonth, setExtraPerMonth] = useState(2000);
@@ -100,34 +117,60 @@ export function LoanOptimizationPanel({ loanId, currentTenure = 240 }: { loanId:
         <p className="text-xs text-muted-foreground mt-0.5">Explore scenarios to save interest and pay off faster</p>
       </div>
 
-      {/* Tabs */}
-      <div className="flex border-b overflow-x-auto">
-        {TABS.map(tab => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium whitespace-nowrap border-b-2 transition-colors ${
-              activeTab === tab.id
-                ? 'border-primary text-primary'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            {tab.icon}
-            {tab.label}
-          </button>
-        ))}
+      {/* Tabs — scrollable with gradient fades */}
+      <div className="relative">
+        {showLeftFade && (
+          <div className="absolute left-0 top-0 bottom-0 w-8 bg-gradient-to-r from-card to-transparent z-10 pointer-events-none" />
+        )}
+        {showRightFade && (
+          <div className="absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-card to-transparent z-10 pointer-events-none" />
+        )}
+        <div ref={tabsRef} className="flex border-b overflow-x-auto scrollbar-none">
+          {TABS.map(tab => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium whitespace-nowrap border-b-2 transition-colors ${
+                activeTab === tab.id
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {tab.icon}
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Tab Content */}
       <div className="p-4">
         {activeTab === 'extra' && (
-          <CalculatorInput
-            label="Extra Payment per Month"
-            value={extraPerMonth}
-            onChange={setExtraPerMonth}
-            min={500} max={100000} step={500}
-            prefix="₹"
-          />
+          <div className="space-y-3">
+            <CalculatorInput
+              label="Extra Payment per Month"
+              value={extraPerMonth}
+              onChange={setExtraPerMonth}
+              min={500} max={100000} step={500}
+              prefix="₹"
+            />
+            <div className="flex flex-wrap gap-1.5">
+              <span className="text-[10px] text-muted-foreground self-center mr-1">Quick:</span>
+              {[1000, 2000, 5000, 10000, 25000].map(amt => (
+                <button
+                  key={amt}
+                  onClick={() => setExtraPerMonth(amt)}
+                  className={`px-2.5 py-1 text-[10px] font-medium rounded-full transition-colors ${
+                    extraPerMonth === amt
+                      ? 'bg-primary/10 text-primary border border-primary/30'
+                      : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                  }`}
+                >
+                  ₹{fmt(amt)}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
         {activeTab === 'lumpsum' && (
           <div className="space-y-3">
@@ -184,7 +227,7 @@ export function LoanOptimizationPanel({ loanId, currentTenure = 240 }: { loanId:
             {activeTab !== 'compareTenure' && data.scenarios.length > 0 ? (
               <>
                 {activeTab !== 'compare' ? (
-                  // Single scenario result
+                  // Single scenario result with visual bars
                   <ScenarioCard scenario={data.scenarios[0]} baseline={data.baseline} />
                 ) : (
                   // Comparison table
@@ -242,11 +285,54 @@ function CalculatorInput({
   label: string; value: number; onChange: (v: number) => void;
   min: number; max: number; step: number; prefix?: string;
 }) {
+  const [editing, setEditing] = useState(false);
+  const [rawValue, setRawValue] = useState(String(value));
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Sync rawValue when value changes externally
+  useEffect(() => {
+    if (!editing) setRawValue(String(value));
+  }, [value, editing]);
+
+  const handleBlur = () => {
+    setEditing(false);
+    const num = Number(rawValue.replace(/,/g, ''));
+    if (isNaN(num)) {
+      setRawValue(String(value));
+      return;
+    }
+    const clamped = Math.min(max, Math.max(min, Math.round(num / step) * step));
+    onChange(clamped);
+    setRawValue(String(clamped));
+  };
+
   return (
     <div>
       <div className="flex items-center justify-between mb-1">
         <label className="text-xs font-medium text-muted-foreground">{label}</label>
-        <span className="text-sm font-bold">{prefix}{fmt(value)}</span>
+        {editing ? (
+          <div className="flex items-center gap-1">
+            {prefix && <span className="text-sm font-bold">{prefix}</span>}
+            <input
+              ref={inputRef}
+              type="text"
+              value={rawValue}
+              onChange={e => setRawValue(e.target.value)}
+              onBlur={handleBlur}
+              onKeyDown={e => { if (e.key === 'Enter') handleBlur(); }}
+              className="w-28 text-right text-sm font-bold bg-muted rounded px-2 py-0.5 border outline-none focus:ring-1 ring-primary"
+              autoFocus
+            />
+          </div>
+        ) : (
+          <button
+            onClick={() => { setEditing(true); setTimeout(() => inputRef.current?.select(), 50); }}
+            className="text-sm font-bold hover:bg-muted px-2 py-0.5 rounded transition-colors cursor-text"
+            title="Click to type a value"
+          >
+            {prefix}{fmt(value)}
+          </button>
+        )}
       </div>
       <input
         type="range" min={min} max={max} step={step} value={value}
@@ -275,6 +361,48 @@ function ScenarioCard({ scenario, baseline }: { scenario: LoanScenario; baseline
         <MiniStat label="Months Saved" value={`${monthsSaved}`} />
         <MiniStat label="Net Savings" value={`₹${fmt(scenario.netSavings)}`} highlight />
       </div>
+
+      {/* Visual comparison bars */}
+      <div className="space-y-2 pt-2 border-t">
+        <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Baseline vs Optimized</p>
+        <ComparisonBar label="Tenure" baselineValue={baseline.tenureMonths} newValue={scenario.tenureMonths} unit="mo" />
+        <ComparisonBar label="Total Interest" baselineValue={baseline.totalInterest} newValue={scenario.totalInterest} unit="₹" isCurrency />
+        <ComparisonBar label="EMI" baselineValue={baseline.emi} newValue={scenario.emi} unit="₹" isCurrency invertColor />
+      </div>
+    </div>
+  );
+}
+
+function ComparisonBar({
+  label, baselineValue, newValue, unit, isCurrency, invertColor,
+}: {
+  label: string; baselineValue: number; newValue: number; unit: string; isCurrency?: boolean; invertColor?: boolean;
+}) {
+  const maxVal = Math.max(baselineValue, newValue);
+  const baselinePct = maxVal > 0 ? (baselineValue / maxVal) * 100 : 0;
+  const newPct = maxVal > 0 ? (newValue / maxVal) * 100 : 0;
+  const isBetter = invertColor ? newValue >= baselineValue : newValue <= baselineValue;
+
+  return (
+    <div className="space-y-0.5">
+      <div className="flex items-center justify-between text-[10px]">
+        <span className="text-muted-foreground">{label}</span>
+        <span className="font-medium">
+          {isCurrency ? `₹${fmt(baselineValue)}` : `${fmt(baselineValue)} ${unit}`}
+          {' → '}
+          <span className={isBetter ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
+            {isCurrency ? `₹${fmt(newValue)}` : `${fmt(newValue)} ${unit}`}
+          </span>
+        </span>
+      </div>
+      <div className="flex gap-1 h-1.5">
+        <div className="flex-1 bg-muted rounded-full overflow-hidden">
+          <div className="h-full bg-muted-foreground/30 rounded-full" style={{ width: `${baselinePct}%` }} />
+        </div>
+        <div className="flex-1 bg-muted rounded-full overflow-hidden">
+          <div className={`h-full rounded-full ${isBetter ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${newPct}%` }} />
+        </div>
+      </div>
     </div>
   );
 }
@@ -294,24 +422,50 @@ function TenureInput({
   label: string; value: number; unit: 'months' | 'years';
   onValueChange: (v: number) => void; onUnitChange: (u: 'months' | 'years') => void;
 }) {
+  const [rawInput, setRawInput] = useState(String(value));
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Sync rawInput when value or unit changes externally
+  useEffect(() => {
+    setRawInput(String(value));
+  }, [value]);
+
+  const commitValue = () => {
+    const num = Number(rawInput);
+    if (isNaN(num) || num <= 0) {
+      // Reset to previous value
+      setRawInput(String(value));
+      return;
+    }
+    const maxVal = unit === 'years' ? 40 : 480;
+    const clamped = Math.min(maxVal, Math.max(1, Math.round(num)));
+    onValueChange(clamped);
+    setRawInput(String(clamped));
+  };
+
   return (
     <div className="space-y-1.5">
       <label className="text-xs font-medium text-muted-foreground">{label}</label>
       <div className="flex gap-2">
         <input
-          type="number"
-          min={1}
-          max={unit === 'years' ? 40 : 480}
-          value={value}
-          onChange={e => onValueChange(Math.max(1, Number(e.target.value)))}
+          ref={inputRef}
+          type="text"
+          inputMode="numeric"
+          value={rawInput}
+          onChange={e => setRawInput(e.target.value)}
+          onBlur={commitValue}
+          onKeyDown={e => { if (e.key === 'Enter') commitValue(); }}
+          onFocus={e => e.target.select()}
           className="flex-1 px-3 py-2 rounded-md border bg-background text-sm"
         />
         <div className="flex rounded-md border overflow-hidden">
           <button
             onClick={() => {
               if (unit !== 'months') {
+                const newVal = value * 12;
                 onUnitChange('months');
-                onValueChange(value * 12);
+                onValueChange(newVal);
+                setRawInput(String(newVal));
               }
             }}
             className={`px-3 py-2 text-xs font-medium transition-colors ${unit === 'months' ? 'bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-muted'}`}
@@ -319,8 +473,10 @@ function TenureInput({
           <button
             onClick={() => {
               if (unit !== 'years') {
+                const newVal = Math.max(1, Math.round(value / 12));
                 onUnitChange('years');
-                onValueChange(Math.max(1, Math.round(value / 12)));
+                onValueChange(newVal);
+                setRawInput(String(newVal));
               }
             }}
             className={`px-3 py-2 text-xs font-medium transition-colors ${unit === 'years' ? 'bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-muted'}`}

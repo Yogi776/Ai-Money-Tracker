@@ -1,15 +1,17 @@
 'use client';
 
-import { useState, useMemo, use } from 'react';
+import { useState, useMemo, use, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft, IndianRupee, Calendar, TrendingDown, Percent,
   BarChart3, Clock, Target, Plus, Trash2, ChevronLeft, ChevronRight, Edit,
+  Hash, Hourglass, PieChart as PieChartIcon, Activity, Filter,
 } from 'lucide-react';
 import {
-  AreaChart, Area, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, Legend,
+  AreaChart, Area, LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
+  ReferenceLine,
 } from 'recharts';
 import { api, type AmortizationRow, type LoanPayment, type CreatePaymentInput } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
@@ -25,6 +27,14 @@ function fmt(n: number | string): string {
 
 function fmtDate(d: string): string {
   return new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function fmtTenure(months: number): string {
+  const y = Math.floor(months / 12);
+  const m = months % 12;
+  if (y === 0) return `${m} mo`;
+  if (m === 0) return `${y} yr`;
+  return `${y}y ${m}m`;
 }
 
 // ─── Payment Dialog ─────────────────────────────────────────
@@ -47,6 +57,7 @@ function AddPaymentDialog({
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.loans.detail(loanId) });
       qc.invalidateQueries({ queryKey: queryKeys.loans.payments(loanId) });
+      qc.invalidateQueries({ queryKey: queryKeys.loans.recommendations(loanId) });
       onOpenChange(false);
     },
   });
@@ -96,6 +107,61 @@ function AddPaymentDialog({
   );
 }
 
+// ─── Chart Filter Bar ────────────────────────────────────────
+
+type ChartView = 'monthly' | 'yearly';
+type ChartRange = 'all' | 'first5y' | 'next5y' | 'custom';
+
+function ChartFilterBar({
+  view, onViewChange, range, onRangeChange, totalYears,
+}: {
+  view: ChartView; onViewChange: (v: ChartView) => void;
+  range: ChartRange; onRangeChange: (r: ChartRange) => void;
+  totalYears: number;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 mb-4">
+      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+        <Filter className="h-3.5 w-3.5" />
+        <span className="font-medium">View:</span>
+      </div>
+      <div className="flex rounded-md border overflow-hidden">
+        <button
+          onClick={() => onViewChange('monthly')}
+          className={`px-3 py-1.5 text-xs font-medium transition-colors ${view === 'monthly' ? 'bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-muted'}`}
+        >Monthly</button>
+        <button
+          onClick={() => onViewChange('yearly')}
+          className={`px-3 py-1.5 text-xs font-medium transition-colors ${view === 'yearly' ? 'bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-muted'}`}
+        >Yearly</button>
+      </div>
+      <div className="w-px h-5 bg-border mx-1" />
+      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+        <span className="font-medium">Range:</span>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {(['all', 'first5y', 'next5y'] as ChartRange[]).map(r => (
+          <button
+            key={r}
+            onClick={() => onRangeChange(r)}
+            className={`px-2.5 py-1 text-xs font-medium rounded-full transition-colors ${
+              range === r
+                ? 'bg-primary/10 text-primary border border-primary/30'
+                : 'bg-muted text-muted-foreground hover:bg-muted/80'
+            }`}
+          >
+            {r === 'all' ? 'All' : r === 'first5y' ? 'First 5Y' : 'Next 5Y'}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── Donut Colors ────────────────────────────────────────────
+
+const CHART_COLORS = ['hsl(var(--primary))', 'hsl(var(--destructive))', '#10b981', '#f59e0b', '#8b5cf6'];
+
 // ─── Main Page ───────────────────────────────────────────────
 
 export default function LoanDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -106,6 +172,10 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [amortPage, setAmortPage] = useState(0);
   const AMORT_PAGE_SIZE = 12;
+
+  // Chart filter state
+  const [chartView, setChartView] = useState<ChartView>('monthly');
+  const [chartRange, setChartRange] = useState<ChartRange>('all');
 
   // Fetch loan detail + dashboard + schedule
   const { data, isLoading, error } = useQuery({
@@ -124,8 +194,154 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.loans.detail(id) });
       qc.invalidateQueries({ queryKey: queryKeys.loans.payments(id) });
+      qc.invalidateQueries({ queryKey: queryKeys.loans.recommendations(id) });
     },
   });
+
+  // ─── Derived data (memoised) ─────────────────────────────
+
+  const loan = data?.loan;
+  const dashboard = data?.dashboard;
+  const schedule = data?.schedule ?? [];
+  const payments = paymentsData?.payments ?? [];
+
+  // Monthly chart data
+  const monthlyChartData = useMemo(() => schedule.map(row => ({
+    label: `M${row.monthNumber}`,
+    monthNumber: row.monthNumber,
+    principal: row.principalComponent,
+    interest: row.interestComponent,
+    remaining: row.closingPrincipal,
+    cumPrincipal: row.cumulativePrincipalPaid,
+    cumInterest: row.cumulativeInterestPaid,
+    ratio: row.principalComponent > 0 ? +(row.interestComponent / row.principalComponent).toFixed(2) : 0,
+  })), [schedule]);
+
+  // Yearly chart data
+  const yearlyChartData = useMemo(() => {
+    if (schedule.length === 0) return [];
+    const years: Record<number, typeof monthlyChartData[0] & { _count: number }> = {};
+    for (const row of monthlyChartData) {
+      const yr = Math.ceil(row.monthNumber / 12);
+      if (!years[yr]) {
+        years[yr] = { label: `Y${yr}`, monthNumber: yr * 12, principal: 0, interest: 0, remaining: 0, cumPrincipal: 0, cumInterest: 0, ratio: 0, _count: 0 };
+      }
+      years[yr].principal += row.principal;
+      years[yr].interest += row.interest;
+      years[yr].remaining = row.remaining; // take last month of year
+      years[yr].cumPrincipal = row.cumPrincipal;
+      years[yr].cumInterest = row.cumInterest;
+      years[yr]._count++;
+    }
+    return Object.values(years).map(y => ({
+      ...y,
+      ratio: y.principal > 0 ? +(y.interest / y.principal).toFixed(2) : 0,
+    }));
+  }, [monthlyChartData, schedule.length]);
+
+  // Apply view + range filter
+  const chartData = useMemo(() => {
+    const base = chartView === 'yearly' ? yearlyChartData : monthlyChartData;
+    if (chartRange === 'all') return base;
+    if (chartView === 'yearly') {
+      if (chartRange === 'first5y') return base.slice(0, 5);
+      if (chartRange === 'next5y') return base.slice(0, 10).slice(-5);
+    } else {
+      if (chartRange === 'first5y') return base.slice(0, 60);
+      if (chartRange === 'next5y') return base.slice(0, 120).slice(-60);
+    }
+    return base;
+  }, [chartView, chartRange, monthlyChartData, yearlyChartData]);
+
+  const totalYears = Math.ceil(schedule.length / 12);
+
+  // Dynamic KPIs
+  const emiPayments = useMemo(() => payments.filter(p => p.paymentType === 'emi'), [payments]);
+  const emisPaid = emiPayments.length;
+  const totalEMIs = loan?.tenureMonths ?? 0;
+  const emisLeft = Math.max(0, totalEMIs - emisPaid);
+  const remainingMonths = dashboard && dashboard.emi > 0 ? Math.ceil(dashboard.remainingPrincipal / dashboard.emi) : 0;
+  const interestPaidPct = dashboard && dashboard.totalInterest > 0
+    ? Math.min(100, +((dashboard.totalInterestPaidToDate / dashboard.totalInterest) * 100).toFixed(1))
+    : 0;
+
+  // Actual payment overlay data for cumulative chart
+  const actualChartData = useMemo(() => {
+    if (!loan || !dashboard || payments.length === 0) return [];
+    const sorted = [...payments]
+      .filter(p => p.paymentType === 'emi' || p.paymentType === 'prepayment')
+      .sort((a, b) => {
+        const da = typeof a.paymentDate === 'string' ? a.paymentDate : a.paymentDate;
+        const db = typeof b.paymentDate === 'string' ? b.paymentDate : b.paymentDate;
+        return String(da).localeCompare(String(db));
+      });
+
+    let cumPrincipal = 0;
+    let cumInterest = 0;
+    let remaining = loan.principalAmount;
+    const r = loan.interestRateAnnual / 12 / 100;
+
+    return sorted.map((p, i) => {
+      const interestDue = remaining * r;
+      const principalPart = Math.max(0, p.amount - interestDue);
+      cumInterest += Math.min(p.amount, interestDue);
+      cumPrincipal += principalPart;
+      remaining = Math.max(0, remaining - principalPart);
+
+      return {
+        label: `P${i + 1}`,
+        actCumPrincipal: +cumPrincipal.toFixed(0),
+        actCumInterest: +cumInterest.toFixed(0),
+        actRemaining: +remaining.toFixed(0),
+      };
+    });
+  }, [payments, loan, dashboard]);
+
+  // Cost breakdown donut data
+  const costDonutData = useMemo(() => {
+    if (!loan || !dashboard) return [];
+    return [
+      { name: 'Principal', value: loan.principalAmount },
+      { name: 'Interest', value: dashboard.totalInterest },
+    ];
+  }, [loan, dashboard]);
+
+  // Yearly summary bar data
+  const yearlySummaryData = useMemo(() => {
+    if (schedule.length === 0) return [];
+    const years: Record<number, { year: string; principal: number; interest: number }> = {};
+    for (const row of schedule) {
+      const yr = Math.ceil(row.monthNumber / 12);
+      if (!years[yr]) years[yr] = { year: `Y${yr}`, principal: 0, interest: 0 };
+      years[yr].principal += row.principalComponent;
+      years[yr].interest += row.interestComponent;
+    }
+    return Object.values(years).map(y => ({
+      ...y,
+      principal: +y.principal.toFixed(0),
+      interest: +y.interest.toFixed(0),
+    }));
+  }, [schedule]);
+
+  // Loan health score
+  const healthScore = useMemo(() => {
+    if (!dashboard || !loan) return 0;
+    const progressWeight = dashboard.progressPercent * 0.4;
+    const principalRatio = dashboard.totalPaidToDate > 0
+      ? (dashboard.totalPrincipalPaidToDate / dashboard.totalPaidToDate) * 30
+      : 0;
+    const timeElapsed = loan.tenureMonths > 0
+      ? (emisPaid / loan.tenureMonths) * 30
+      : 0;
+    return Math.min(100, Math.round(progressWeight + principalRatio + timeElapsed));
+  }, [dashboard, loan, emisPaid]);
+
+  // ─── Paginated amortization ──────────────────────────────
+  const totalAmortPages = Math.ceil(schedule.length / AMORT_PAGE_SIZE);
+  const amortSlice = schedule.slice(amortPage * AMORT_PAGE_SIZE, (amortPage + 1) * AMORT_PAGE_SIZE);
+
+  // Tick interval for chart X axis
+  const tickInterval = useMemo(() => Math.max(1, Math.floor(chartData.length / 12)), [chartData.length]);
 
   if (isLoading) {
     return (
@@ -139,7 +355,7 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
     );
   }
 
-  if (error || !data) {
+  if (error || !data || !loan || !dashboard) {
     return (
       <div className="p-6">
         <button onClick={() => router.back()} className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground mb-4">
@@ -149,23 +365,6 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
       </div>
     );
   }
-
-  const { loan, dashboard, schedule } = data;
-  const payments = paymentsData?.payments ?? [];
-
-  // Chart data
-  const chartData = schedule.map(row => ({
-    month: `M${row.monthNumber}`,
-    principal: row.principalComponent,
-    interest: row.interestComponent,
-    remaining: row.closingPrincipal,
-    cumPrincipal: row.cumulativePrincipalPaid,
-    cumInterest: row.cumulativeInterestPaid,
-  }));
-
-  // Paginated amortization
-  const totalAmortPages = Math.ceil(schedule.length / AMORT_PAGE_SIZE);
-  const amortSlice = schedule.slice(amortPage * AMORT_PAGE_SIZE, (amortPage + 1) * AMORT_PAGE_SIZE);
 
   return (
     <div className="p-4 md:p-6 space-y-6">
@@ -190,15 +389,30 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
         </button>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
-        <KPICard label="EMI" value={`₹${fmt(dashboard.emi)}`} icon={<IndianRupee className="h-4 w-4" />} />
-        <KPICard label="Total Payable" value={`₹${fmt(dashboard.totalPayable)}`} icon={<Target className="h-4 w-4" />} />
-        <KPICard label="Total Interest" value={`₹${fmt(dashboard.totalInterest)}`} icon={<Percent className="h-4 w-4" />} />
-        <KPICard label="Paid to Date" value={`₹${fmt(dashboard.totalPaidToDate)}`} icon={<IndianRupee className="h-4 w-4" />} />
-        <KPICard label="Remaining" value={`₹${fmt(dashboard.remainingPrincipal)}`} icon={<TrendingDown className="h-4 w-4" />} />
-        <KPICard label="Close Date" value={fmtDate(dashboard.estimatedCloseDate)} icon={<Calendar className="h-4 w-4" />} />
-        <KPICard label="Progress" value={`${dashboard.progressPercent}%`} icon={<BarChart3 className="h-4 w-4" />} highlight />
+      {/* KPI Cards — Loan Overview */}
+      <div>
+        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Loan Overview</p>
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <KPICard label="EMI" value={`₹${fmt(dashboard.emi)}`} icon={<IndianRupee className="h-4 w-4" />} />
+          <KPICard label="Total Payable" value={`₹${fmt(dashboard.totalPayable)}`} icon={<Target className="h-4 w-4" />} />
+          <KPICard label="Total Interest" value={`₹${fmt(dashboard.totalInterest)}`} icon={<Percent className="h-4 w-4" />} />
+          <KPICard label="Total EMIs" value={`${totalEMIs}`} icon={<Hash className="h-4 w-4" />} />
+          <KPICard label="Total Tenure" value={fmtTenure(loan.tenureMonths)} icon={<Calendar className="h-4 w-4" />} />
+          <KPICard label="Close Date" value={fmtDate(dashboard.estimatedCloseDate)} icon={<Calendar className="h-4 w-4" />} />
+        </div>
+      </div>
+
+      {/* KPI Cards — Payment Progress */}
+      <div>
+        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">Payment Progress</p>
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <KPICard label="Paid to Date" value={`₹${fmt(dashboard.totalPaidToDate)}`} icon={<IndianRupee className="h-4 w-4" />} />
+          <KPICard label="EMIs Paid" value={`${emisPaid}`} icon={<Hash className="h-4 w-4" />} />
+          <KPICard label="Remaining" value={`₹${fmt(dashboard.remainingPrincipal)}`} icon={<TrendingDown className="h-4 w-4" />} />
+          <KPICard label="EMIs Left" value={`${emisLeft}`} icon={<Hourglass className="h-4 w-4" />} />
+          <KPICard label="Remaining Time" value={fmtTenure(remainingMonths)} icon={<Clock className="h-4 w-4" />} />
+          <KPICard label="Progress" value={`${dashboard.progressPercent}%`} icon={<BarChart3 className="h-4 w-4" />} highlight />
+        </div>
       </div>
 
       {/* Progress bar */}
@@ -214,9 +428,26 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
           <span>₹{fmt(dashboard.totalPaidToDate)} paid</span>
           <span>₹{fmt(dashboard.remainingBalance)} remaining</span>
         </div>
+        {/* Interest paid progress */}
+        <div className="flex justify-between text-sm mb-1 mt-3">
+          <span className="text-muted-foreground text-xs">Interest Paid</span>
+          <span className="font-semibold text-xs">{interestPaidPct}%</span>
+        </div>
+        <div className="h-2 bg-muted rounded-full overflow-hidden">
+          <div className="h-full bg-destructive/70 rounded-full transition-all duration-500" style={{ width: `${interestPaidPct}%` }} />
+        </div>
       </div>
 
-      {/* Charts */}
+      {/* Chart Filter */}
+      <ChartFilterBar
+        view={chartView}
+        onViewChange={setChartView}
+        range={chartRange}
+        onRangeChange={setChartRange}
+        totalYears={totalYears}
+      />
+
+      {/* Existing Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Stacked Area: Principal vs Interest */}
         <div className="bg-card rounded-xl border p-4">
@@ -224,7 +455,7 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
           <ResponsiveContainer width="100%" height={280}>
             <AreaChart data={chartData} margin={{ top: 5, right: 10, left: -10, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-              <XAxis dataKey="month" tick={{ fontSize: 10 }} interval={Math.floor(schedule.length / 10)} />
+              <XAxis dataKey="label" tick={{ fontSize: 10 }} interval={tickInterval} />
               <YAxis tick={{ fontSize: 10 }} tickFormatter={v => `${(v/1000).toFixed(0)}k`} />
               <Tooltip formatter={(v: number) => `₹${fmt(v)}`} />
               <Legend />
@@ -240,28 +471,134 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
           <ResponsiveContainer width="100%" height={280}>
             <LineChart data={chartData} margin={{ top: 5, right: 10, left: -10, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-              <XAxis dataKey="month" tick={{ fontSize: 10 }} interval={Math.floor(schedule.length / 10)} />
+              <XAxis dataKey="label" tick={{ fontSize: 10 }} interval={tickInterval} />
               <YAxis tick={{ fontSize: 10 }} tickFormatter={v => `${(v/1000).toFixed(0)}k`} />
               <Tooltip formatter={(v: number) => `₹${fmt(v)}`} />
-              <Line type="monotone" dataKey="remaining" stroke="hsl(var(--primary))" strokeWidth={2} dot={false} name="Balance" />
+              <Legend />
+              <Line type="monotone" dataKey="remaining" stroke="hsl(var(--primary))" strokeWidth={2} dot={false} name="Planned Balance" />
             </LineChart>
           </ResponsiveContainer>
         </div>
 
-        {/* Cumulative Chart */}
+        {/* Cumulative Chart with actual overlay */}
         <div className="bg-card rounded-xl border p-4 lg:col-span-2">
-          <h3 className="text-sm font-semibold mb-3">Cumulative Principal vs Interest Paid</h3>
+          <h3 className="text-sm font-semibold mb-1">Cumulative Principal vs Interest Paid</h3>
+          {actualChartData.length > 0 && (
+            <p className="text-[10px] text-muted-foreground mb-2">Dashed lines show your actual payment progress</p>
+          )}
           <ResponsiveContainer width="100%" height={280}>
             <LineChart data={chartData} margin={{ top: 5, right: 10, left: -10, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-              <XAxis dataKey="month" tick={{ fontSize: 10 }} interval={Math.floor(schedule.length / 10)} />
+              <XAxis dataKey="label" tick={{ fontSize: 10 }} interval={tickInterval} />
               <YAxis tick={{ fontSize: 10 }} tickFormatter={v => `${(v/1000).toFixed(0)}k`} />
               <Tooltip formatter={(v: number) => `₹${fmt(v)}`} />
               <Legend />
-              <Line type="monotone" dataKey="cumPrincipal" stroke="hsl(var(--primary))" strokeWidth={2} dot={false} name="Cum. Principal" />
-              <Line type="monotone" dataKey="cumInterest" stroke="hsl(var(--destructive))" strokeWidth={2} dot={false} name="Cum. Interest" />
+              <Line type="monotone" dataKey="cumPrincipal" stroke="hsl(var(--primary))" strokeWidth={2} dot={false} name="Planned Principal" />
+              <Line type="monotone" dataKey="cumInterest" stroke="hsl(var(--destructive))" strokeWidth={2} dot={false} name="Planned Interest" />
+              {/* Paid-to-date marker */}
+              {emisPaid > 0 && chartView === 'monthly' && (
+                <ReferenceLine x={`M${emisPaid}`} stroke="hsl(var(--primary))" strokeDasharray="4 4" strokeWidth={1.5} label={{ value: 'Now', position: 'top', fontSize: 10 }} />
+              )}
             </LineChart>
           </ResponsiveContainer>
+        </div>
+      </div>
+
+      {/* ─── Loan Analytics Section ──────────────────────────── */}
+      <div>
+        <div className="flex items-center gap-2 mb-4">
+          <Activity className="h-4 w-4 text-primary" />
+          <h2 className="text-sm font-semibold">Loan Analytics</h2>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+
+          {/* Chart A: Interest-to-Principal Ratio */}
+          <div className="bg-card rounded-xl border p-4">
+            <h3 className="text-sm font-semibold mb-1">Interest-to-Principal Ratio</h3>
+            <p className="text-[10px] text-muted-foreground mb-3">When ratio drops below 1.0, you pay more principal than interest</p>
+            <ResponsiveContainer width="100%" height={250}>
+              <LineChart data={chartData} margin={{ top: 5, right: 10, left: -10, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                <XAxis dataKey="label" tick={{ fontSize: 10 }} interval={tickInterval} />
+                <YAxis tick={{ fontSize: 10 }} />
+                <Tooltip formatter={(v: number) => v.toFixed(2)} />
+                <ReferenceLine y={1} stroke="hsl(var(--destructive))" strokeDasharray="6 3" strokeWidth={1.5} label={{ value: 'Crossover', position: 'right', fontSize: 10 }} />
+                <Line type="monotone" dataKey="ratio" stroke="#8b5cf6" strokeWidth={2} dot={false} name="Interest/Principal" />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+
+          {/* Chart B: Cost Breakdown Donut */}
+          <div className="bg-card rounded-xl border p-4">
+            <h3 className="text-sm font-semibold mb-3">Cost Breakdown</h3>
+            <div className="flex items-center justify-center">
+              <ResponsiveContainer width="100%" height={250}>
+                <PieChart>
+                  <Pie
+                    data={costDonutData}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={65}
+                    outerRadius={95}
+                    paddingAngle={4}
+                    dataKey="value"
+                    label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  >
+                    {costDonutData.map((_, i) => (
+                      <Cell key={i} fill={CHART_COLORS[i]} />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(v: number) => `₹${fmt(v)}`} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="text-center -mt-2">
+              <p className="text-xs text-muted-foreground">Total Payable</p>
+              <p className="text-lg font-bold">₹{fmt(dashboard.totalPayable)}</p>
+            </div>
+          </div>
+
+          {/* Chart C: Yearly Summary Bar */}
+          <div className="bg-card rounded-xl border p-4">
+            <h3 className="text-sm font-semibold mb-3">Yearly Principal vs Interest</h3>
+            <ResponsiveContainer width="100%" height={250}>
+              <BarChart data={yearlySummaryData} margin={{ top: 5, right: 10, left: -10, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                <XAxis dataKey="year" tick={{ fontSize: 10 }} interval={Math.max(0, Math.floor(yearlySummaryData.length / 12))} />
+                <YAxis tick={{ fontSize: 10 }} tickFormatter={v => `${(v/1000).toFixed(0)}k`} />
+                <Tooltip formatter={(v: number) => `₹${fmt(v)}`} />
+                <Legend />
+                <Bar dataKey="principal" fill="hsl(var(--primary))" name="Principal" radius={[2, 2, 0, 0]} />
+                <Bar dataKey="interest" fill="hsl(var(--destructive))" name="Interest" radius={[2, 2, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          {/* Chart D: Loan Health Gauge */}
+          <div className="bg-card rounded-xl border p-4">
+            <h3 className="text-sm font-semibold mb-3">Loan Health Score</h3>
+            <div className="flex flex-col items-center justify-center py-4">
+              <LoanHealthGauge score={healthScore} />
+              <p className="text-2xl font-bold mt-3">{healthScore}<span className="text-sm text-muted-foreground font-normal">/100</span></p>
+              <p className="text-xs text-muted-foreground mt-1">
+                {healthScore >= 70 ? 'Excellent repayment progress' : healthScore >= 40 ? 'On track — consider extra payments' : 'Early stage — keep up with EMIs'}
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-2 mt-2 border-t pt-3">
+              <div className="text-center">
+                <p className="text-[10px] text-muted-foreground">Progress</p>
+                <p className="text-xs font-semibold">{dashboard.progressPercent}%</p>
+              </div>
+              <div className="text-center">
+                <p className="text-[10px] text-muted-foreground">EMIs Done</p>
+                <p className="text-xs font-semibold">{emisPaid}/{totalEMIs}</p>
+              </div>
+              <div className="text-center">
+                <p className="text-[10px] text-muted-foreground">Int. Paid</p>
+                <p className="text-xs font-semibold">{interestPaidPct}%</p>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -286,8 +623,8 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
             </thead>
             <tbody>
               {amortSlice.map(row => (
-                <tr key={row.monthNumber} className="border-b hover:bg-muted/30">
-                  <td className="px-3 py-2">{row.monthNumber}</td>
+                <tr key={row.monthNumber} className={`border-b hover:bg-muted/30 ${row.monthNumber <= emisPaid ? 'bg-primary/5' : ''}`}>
+                  <td className="px-3 py-2">{row.monthNumber} {row.monthNumber <= emisPaid && <span className="text-[9px] text-primary">paid</span>}</td>
                   <td className="px-3 py-2">{fmtDate(row.paymentDate)}</td>
                   <td className="px-3 py-2 text-right">₹{fmt(row.openingPrincipal)}</td>
                   <td className="px-3 py-2 text-right font-medium">₹{fmt(row.emiAmount)}</td>
@@ -371,5 +708,41 @@ function KPICard({ label, value, icon, highlight }: { label: string; value: stri
       </div>
       <p className={`text-sm font-bold ${highlight ? 'text-primary' : ''}`}>{value}</p>
     </div>
+  );
+}
+
+// ─── Loan Health Gauge (SVG semi-circle) ─────────────────────
+
+function LoanHealthGauge({ score }: { score: number }) {
+  const size = 160;
+  const strokeWidth = 14;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = Math.PI * radius; // semi-circle
+  const pct = Math.min(100, Math.max(0, score)) / 100;
+  const dashLen = pct * circumference;
+
+  const color = score >= 70 ? '#10b981' : score >= 40 ? '#f59e0b' : '#ef4444';
+
+  return (
+    <svg width={size} height={size / 2 + 10} viewBox={`0 0 ${size} ${size / 2 + 10}`}>
+      {/* Background arc */}
+      <path
+        d={`M ${strokeWidth / 2} ${size / 2} A ${radius} ${radius} 0 0 1 ${size - strokeWidth / 2} ${size / 2}`}
+        fill="none"
+        stroke="hsl(var(--muted))"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      {/* Filled arc */}
+      <path
+        d={`M ${strokeWidth / 2} ${size / 2} A ${radius} ${radius} 0 0 1 ${size - strokeWidth / 2} ${size / 2}`}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeDasharray={`${dashLen} ${circumference}`}
+        className="transition-all duration-700"
+      />
+    </svg>
   );
 }
