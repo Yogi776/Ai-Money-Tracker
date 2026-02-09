@@ -16,7 +16,7 @@ todos:
     status: completed
   - id: sync-analytics-chart
     content: Apply chartRange filter to the Yearly Summary Bar chart in Loan Analytics section
-    status: in_progress
+    status: completed
 isProject: false
 ---
 

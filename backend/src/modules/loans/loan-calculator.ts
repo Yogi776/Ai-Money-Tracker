@@ -237,7 +237,11 @@ export function generatePaymentAwareSchedule(
     let interestDue: number;
     let principalPart: number;
 
-    if (loan.interestType === 'reducing_balance') {
+    if (payment.paymentType === 'prepayment') {
+      // Prepayments go entirely toward principal — no interest component
+      interestDue = 0;
+      principalPart = Math.min(payment.amount, remaining);
+    } else if (loan.interestType === 'reducing_balance') {
       interestDue = remaining * monthlyRate;
       principalPart = Math.max(0, Math.min(payment.amount - interestDue, remaining));
     } else {
@@ -363,11 +367,18 @@ export function computeLoanDashboard(
     // Walk through payments month by month
     const sortedPayments = [...emiPayments].sort((a, b) => a.paymentDate.localeCompare(b.paymentDate));
     for (const payment of sortedPayments) {
-      const interestDue = remainingFromPayments * r;
-      const principalPart = Math.max(0, payment.amount - interestDue);
-      interestPaidToDate += Math.min(payment.amount, interestDue);
-      principalPaidToDate += principalPart;
-      remainingFromPayments = Math.max(0, remainingFromPayments - principalPart);
+      if (payment.paymentType === 'prepayment') {
+        // Prepayments go entirely toward principal — no interest component
+        const principalPart = Math.min(payment.amount, remainingFromPayments);
+        principalPaidToDate += principalPart;
+        remainingFromPayments = Math.max(0, remainingFromPayments - principalPart);
+      } else {
+        const interestDue = remainingFromPayments * r;
+        const principalPart = Math.max(0, payment.amount - interestDue);
+        interestPaidToDate += Math.min(payment.amount, interestDue);
+        principalPaidToDate += principalPart;
+        remainingFromPayments = Math.max(0, remainingFromPayments - principalPart);
+      }
     }
   } else {
     // Simple interest: proportional split
