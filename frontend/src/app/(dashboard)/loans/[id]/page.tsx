@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft, IndianRupee, Calendar, TrendingDown, Percent,
-  BarChart3, Clock, Target, Plus, Trash2, ChevronLeft, ChevronRight, Edit,
+  BarChart3, Clock, Target, Plus, Trash2, ChevronLeft, ChevronRight, Edit, Pencil,
   Hash, Hourglass, PieChart as PieChartIcon, Activity, Filter,
 } from 'lucide-react';
 import {
@@ -37,14 +37,17 @@ function fmtTenure(months: number): string {
   return `${y}y ${m}m`;
 }
 
-// ─── Payment Dialog ─────────────────────────────────────────
+// ─── Payment Dialog (Add + Edit) ────────────────────────────
 
-function AddPaymentDialog({
-  open, onOpenChange, loanId, startDate,
+function PaymentDialog({
+  open, onOpenChange, loanId, editPayment,
 }: {
-  open: boolean; onOpenChange: (v: boolean) => void; loanId: string; startDate: string;
+  open: boolean; onOpenChange: (v: boolean) => void; loanId: string;
+  editPayment?: LoanPayment | null;
 }) {
   const qc = useQueryClient();
+  const isEdit = !!editPayment;
+
   const [form, setForm] = useState<CreatePaymentInput>({
     paymentDate: new Date().toISOString().split('T')[0],
     amount: 0,
@@ -52,7 +55,29 @@ function AddPaymentDialog({
     notes: '',
   });
 
-  const mutation = useMutation({
+  // Populate form when editing
+  React.useEffect(() => {
+    if (editPayment) {
+      const dateStr = typeof editPayment.paymentDate === 'string'
+        ? editPayment.paymentDate.split('T')[0]
+        : editPayment.paymentDate;
+      setForm({
+        paymentDate: dateStr,
+        amount: editPayment.amount,
+        paymentType: editPayment.paymentType,
+        notes: editPayment.notes ?? '',
+      });
+    } else {
+      setForm({
+        paymentDate: new Date().toISOString().split('T')[0],
+        amount: 0,
+        paymentType: 'emi',
+        notes: '',
+      });
+    }
+  }, [editPayment]);
+
+  const addMutation = useMutation({
     mutationFn: (data: CreatePaymentInput) => api.addLoanPayment(loanId, data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.loans.detail(loanId) });
@@ -62,18 +87,34 @@ function AddPaymentDialog({
     },
   });
 
+  const updateMutation = useMutation({
+    mutationFn: (data: CreatePaymentInput) => api.updateLoanPayment(loanId, editPayment!.id, data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.loans.detail(loanId) });
+      qc.invalidateQueries({ queryKey: queryKeys.loans.payments(loanId) });
+      qc.invalidateQueries({ queryKey: queryKeys.loans.recommendations(loanId) });
+      onOpenChange(false);
+    },
+  });
+
+  const isPending = addMutation.isPending || updateMutation.isPending;
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (form.amount <= 0) return;
-    mutation.mutate(form);
+    if (isEdit) {
+      updateMutation.mutate(form);
+    } else {
+      addMutation.mutate(form);
+    }
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Add Payment</DialogTitle>
-          <DialogDescription>Record an EMI, prepayment, or fee.</DialogDescription>
+          <DialogTitle>{isEdit ? 'Edit Payment' : 'Add Payment'}</DialogTitle>
+          <DialogDescription>{isEdit ? 'Update the payment details below.' : 'Record an EMI, prepayment, or fee.'}</DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
@@ -98,8 +139,8 @@ function AddPaymentDialog({
             <label className="text-sm font-medium">Notes</label>
             <input className="w-full mt-1 px-3 py-2 rounded-md border bg-background text-sm" value={form.notes ?? ''} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))} />
           </div>
-          <button type="submit" disabled={mutation.isPending} className="w-full py-2.5 rounded-lg bg-primary text-primary-foreground font-medium text-sm hover:bg-primary/90 disabled:opacity-50">
-            {mutation.isPending ? 'Saving...' : 'Add Payment'}
+          <button type="submit" disabled={isPending} className="w-full py-2.5 rounded-lg bg-primary text-primary-foreground font-medium text-sm hover:bg-primary/90 disabled:opacity-50">
+            {isPending ? 'Saving...' : isEdit ? 'Update Payment' : 'Add Payment'}
           </button>
         </form>
       </DialogContent>
@@ -268,6 +309,7 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
   const router = useRouter();
   const qc = useQueryClient();
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  const [editingPayment, setEditingPayment] = useState<LoanPayment | null>(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [amortPage, setAmortPage] = useState(0);
   const AMORT_PAGE_SIZE = 12;
@@ -817,7 +859,7 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
       <div className="bg-card rounded-xl border">
         <div className="px-4 py-3 border-b flex items-center justify-between">
           <h3 className="text-sm font-semibold">Payment History</h3>
-          <button onClick={() => setPaymentDialogOpen(true)} className="flex items-center gap-1 px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded-lg font-medium hover:bg-primary/90">
+          <button onClick={() => { setEditingPayment(null); setPaymentDialogOpen(true); }} className="flex items-center gap-1 px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded-lg font-medium hover:bg-primary/90">
             <Plus className="h-3 w-3" /> Add Payment
           </button>
         </div>
@@ -827,14 +869,36 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
           <div className="divide-y">
             {payments.map(p => (
               <div key={p.id} className="px-4 py-3 flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium">₹{fmt(p.amount)}</p>
-                  <p className="text-xs text-muted-foreground">{fmtDate(typeof p.paymentDate === 'string' ? p.paymentDate.split('T')[0] : p.paymentDate)} &middot; {p.paymentType}</p>
-                  {p.notes && <p className="text-xs text-muted-foreground mt-0.5">{p.notes}</p>}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-medium">₹{fmt(p.amount)}</p>
+                    <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full ${
+                      p.paymentType === 'emi' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400' :
+                      p.paymentType === 'prepayment' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' :
+                      'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400'
+                    }`}>
+                      {p.paymentType === 'emi' ? 'EMI' : p.paymentType === 'prepayment' ? 'Prepayment' : 'Fee'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">{fmtDate(typeof p.paymentDate === 'string' ? p.paymentDate.split('T')[0] : p.paymentDate)}</p>
+                  {p.notes && <p className="text-xs text-muted-foreground mt-0.5 italic">{p.notes}</p>}
                 </div>
-                <button onClick={() => { if (confirm('Delete this payment?')) deletePaymentMutation.mutate(p.id); }} className="p-1.5 rounded hover:bg-destructive/10 text-destructive">
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-1 ml-2">
+                  <button
+                    onClick={() => { setEditingPayment(p); setPaymentDialogOpen(true); }}
+                    className="p-1.5 rounded hover:bg-primary/10 text-primary"
+                    title="Edit payment"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => { if (confirm('Delete this payment?')) deletePaymentMutation.mutate(p.id); }}
+                    className="p-1.5 rounded hover:bg-destructive/10 text-destructive"
+                    title="Delete payment"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -845,7 +909,12 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
       <LoanOptimizationPanel loanId={id} currentTenure={loan.tenureMonths} />
 
       {/* Payment Dialog */}
-      <AddPaymentDialog open={paymentDialogOpen} onOpenChange={setPaymentDialogOpen} loanId={id} startDate={typeof loan.startDate === 'string' ? loan.startDate : ''} />
+      <PaymentDialog
+        open={paymentDialogOpen}
+        onOpenChange={(v) => { setPaymentDialogOpen(v); if (!v) setEditingPayment(null); }}
+        loanId={id}
+        editPayment={editingPayment}
+      />
 
       {/* Edit Loan Dialog */}
       <LoanFormDialog

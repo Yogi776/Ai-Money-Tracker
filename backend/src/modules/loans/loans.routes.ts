@@ -92,6 +92,17 @@ router.post('/:id/payments', async (req: Request, res: Response, next: NextFunct
   }
 });
 
+// Update payment
+router.put('/:id/payments/:pid', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = requireAuth(req);
+    const payment = await loansService.updatePayment(userId, String(req.params.id), String(req.params.pid), req.body);
+    res.json({ payment });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Delete payment
 router.delete('/:id/payments/:pid', async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -120,7 +131,7 @@ router.get('/:id/recommendations', async (req: Request, res: Response, next: Nex
     };
     const result = await loansService.getRecommendations(userId, String(req.params.id), params);
     // Strip schedule arrays to keep response size manageable
-    const { baseline, scenarios, bestScenario, bestExplanation, tips, tenureComparison } = result;
+    const { baseline, scenarios, bestScenario, bestExplanation, tips, tenureComparison, tenureSavingsGrid } = result;
     res.json({
       baseline: { ...baseline, schedule: undefined },
       scenarios: scenarios.map(s => ({ ...s, schedule: undefined })),
@@ -128,6 +139,7 @@ router.get('/:id/recommendations', async (req: Request, res: Response, next: Nex
       bestExplanation,
       tips,
       tenureComparison,
+      tenureSavingsGrid,
     });
   } catch (error) {
     next(error);

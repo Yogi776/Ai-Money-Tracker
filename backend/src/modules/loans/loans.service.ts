@@ -19,6 +19,7 @@ import {
   buildSimulationResult,
   compareScenarios,
   compareTenures,
+  computeTenureSavingsGrid,
   generateTips,
 } from './loan-calculator.js';
 
@@ -185,6 +186,24 @@ export const loansService = {
     });
   },
 
+  async updatePayment(userId: string, loanId: string, paymentId: string, input: Partial<CreatePaymentInput>) {
+    const loan = await prisma.loan.findFirst({ where: { id: loanId, userId, deletedAt: null } });
+    if (!loan) throw new Error('Loan not found');
+
+    const existing = await prisma.loanPayment.findFirst({ where: { id: paymentId, loanId } });
+    if (!existing) throw new Error('Payment not found');
+
+    return prisma.loanPayment.update({
+      where: { id: paymentId },
+      data: {
+        ...(input.paymentDate && { paymentDate: new Date(input.paymentDate) }),
+        ...(input.amount !== undefined && { amount: input.amount }),
+        ...(input.paymentType && { paymentType: input.paymentType }),
+        ...(input.notes !== undefined && { notes: input.notes }),
+      },
+    });
+  },
+
   async deletePayment(userId: string, loanId: string, paymentId: string) {
     const loan = await prisma.loan.findFirst({ where: { id: loanId, userId, deletedAt: null } });
     if (!loan) throw new Error('Loan not found');
@@ -315,6 +334,9 @@ export const loansService = {
       tenureComparison = compareTenures(loanInput, params.tenureA, params.tenureB);
     }
 
-    return { ...comparison, tips, tenureComparison };
+    // G) Tenure savings grid (N-3, N-5, N-7, N-10 years)
+    const tenureSavingsGrid = computeTenureSavingsGrid(loanInput, [3, 5, 7, 10]);
+
+    return { ...comparison, tips, tenureComparison, tenureSavingsGrid };
   },
 };

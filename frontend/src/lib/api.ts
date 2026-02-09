@@ -740,6 +740,10 @@ class ApiClient {
     return this.request<{ payment: LoanPayment }>(`/api/v1/loans/${id}/payments`, { method: 'POST', body: JSON.stringify(data) });
   }
 
+  async updateLoanPayment(loanId: string, paymentId: string, data: Partial<CreatePaymentInput>) {
+    return this.request<{ payment: LoanPayment }>(`/api/v1/loans/${loanId}/payments/${paymentId}`, { method: 'PUT', body: JSON.stringify(data) });
+  }
+
   async deleteLoanPayment(loanId: string, paymentId: string) {
     return this.request(`/api/v1/loans/${loanId}/payments/${paymentId}`, { method: 'DELETE' });
   }
@@ -1508,6 +1512,22 @@ export interface TenureComparison {
   recommendation: string;
 }
 
+export interface TenureSavingsRow {
+  offsetYears: number;
+  tenureMonths: number;
+  emi: number;
+  totalInterest: number;
+  totalPayable: number;
+  closeDate: string;
+  interestSaved: number;
+  emiIncrease: number;
+}
+
+export interface TenureSavingsGrid {
+  baseline: TenureSide;
+  rows: TenureSavingsRow[];
+}
+
 export interface LoanRecommendations {
   baseline: LoanScenario;
   scenarios: LoanScenario[];
@@ -1515,4 +1535,5 @@ export interface LoanRecommendations {
   bestExplanation: string;
   tips: string[];
   tenureComparison?: TenureComparison;
+  tenureSavingsGrid?: TenureSavingsGrid;
 }

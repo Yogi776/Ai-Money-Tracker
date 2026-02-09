@@ -4,13 +4,13 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Calculator, TrendingUp, Calendar, Target, Zap, BarChart3, GitCompareArrows,
-  Sparkles, Lightbulb, AlertTriangle, Award, ChevronRight, ChevronLeft,
+  Sparkles, Lightbulb, AlertTriangle, Award, ChevronRight, ChevronLeft, Clock,
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Legend,
 } from 'recharts';
-import { api, type LoanScenario, type RecommendationParams, type TenureComparison } from '@/lib/api';
+import { api, type LoanScenario, type RecommendationParams, type TenureComparison, type TenureSavingsGrid } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
 
 function fmt(n: number | string): string {
@@ -221,6 +221,11 @@ export function LoanOptimizationPanel({ loanId, currentTenure = 240 }: { loanId:
             {/* Tenure Comparison Results */}
             {activeTab === 'compareTenure' && data.tenureComparison && (
               <TenureComparisonResult comparison={data.tenureComparison} />
+            )}
+
+            {/* Quick Savings: Finish Early Grid */}
+            {activeTab === 'compareTenure' && data.tenureSavingsGrid && data.tenureSavingsGrid.rows.length > 0 && (
+              <TenureSavingsGridCards grid={data.tenureSavingsGrid} />
             )}
 
             {/* Scenario Results */}
@@ -532,6 +537,110 @@ function TenureSideCard({ label, side }: { label: string; side: TenureComparison
         <MiniStat label="Total Interest" value={`₹${fmt(side.totalInterest)}`} />
         <MiniStat label="Total Payable" value={`₹${fmt(side.totalPayable)}`} />
         <MiniStat label="Close Date" value={fmtDate(side.closeDate)} />
+      </div>
+    </div>
+  );
+}
+
+function TenureSavingsGridCards({ grid }: { grid: TenureSavingsGrid }) {
+  const { baseline, rows } = grid;
+  const maxSaved = Math.max(...rows.map(r => r.interestSaved));
+  const originalYears = baseline.tenureMonths / 12;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <Clock className="h-4 w-4 text-primary" />
+        <h4 className="text-sm font-semibold">Quick Savings: Finish Early</h4>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        See how much interest you save by finishing your loan {Math.round(originalYears)}-year loan early.
+      </p>
+
+      {/* Baseline reference */}
+      <div className="bg-muted/40 rounded-lg px-4 py-2.5 flex items-center justify-between">
+        <div className="text-xs">
+          <span className="text-muted-foreground">Current Tenure:</span>{' '}
+          <span className="font-semibold">{baseline.tenureMonths} months ({Math.round(originalYears)} years)</span>
+        </div>
+        <div className="text-xs">
+          <span className="text-muted-foreground">EMI:</span>{' '}
+          <span className="font-semibold">₹{fmt(baseline.emi)}</span>
+        </div>
+        <div className="text-xs">
+          <span className="text-muted-foreground">Total Interest:</span>{' '}
+          <span className="font-semibold">₹{fmt(baseline.totalInterest)}</span>
+        </div>
+      </div>
+
+      {/* Savings cards grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {rows.map(row => {
+          const isBest = row.interestSaved === maxSaved;
+          const reducedYears = Math.round(originalYears) - row.offsetYears;
+          const savingsPct = baseline.totalInterest > 0
+            ? Math.round((row.interestSaved / baseline.totalInterest) * 100)
+            : 0;
+
+          return (
+            <div
+              key={row.offsetYears}
+              className={`relative rounded-lg border p-4 space-y-2.5 transition-colors ${
+                isBest
+                  ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50/50 dark:bg-emerald-900/10'
+                  : 'bg-card hover:bg-muted/30'
+              }`}
+            >
+              {isBest && (
+                <span className="absolute -top-2.5 right-3 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+                  Max Savings
+                </span>
+              )}
+
+              {/* Header: N-X label */}
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-sm font-bold">N &minus; {row.offsetYears} years</span>
+                  <span className="text-xs text-muted-foreground ml-2">= {reducedYears} years ({row.tenureMonths} mo)</span>
+                </div>
+              </div>
+
+              {/* Stats grid */}
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+                <div>
+                  <p className="text-[10px] text-muted-foreground">New EMI</p>
+                  <p className="text-sm font-semibold">₹{fmt(row.emi)}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-muted-foreground">EMI Increase</p>
+                  <p className="text-sm font-semibold text-amber-600 dark:text-amber-400">+₹{fmt(row.emiIncrease)}/mo</p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-muted-foreground">Interest Saved</p>
+                  <p className="text-sm font-bold text-emerald-600 dark:text-emerald-400">₹{fmt(row.interestSaved)}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-muted-foreground">Savings %</p>
+                  <p className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">{savingsPct}%</p>
+                </div>
+              </div>
+
+              {/* Savings bar */}
+              <div className="space-y-0.5">
+                <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-emerald-500 transition-all"
+                    style={{ width: `${savingsPct}%` }}
+                  />
+                </div>
+                <div className="flex justify-between text-[10px] text-muted-foreground">
+                  <span>Close: {fmtDate(row.closeDate)}</span>
+                  <span>Total: ₹{fmt(row.totalPayable)}</span>
+                </div>
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

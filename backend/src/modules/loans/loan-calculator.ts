@@ -89,6 +89,22 @@ export interface TenureComparison {
   recommendation: string;
 }
 
+export interface TenureSavingsRow {
+  offsetYears: number;
+  tenureMonths: number;
+  emi: number;
+  totalInterest: number;
+  totalPayable: number;
+  closeDate: string;
+  interestSaved: number;
+  emiIncrease: number;
+}
+
+export interface TenureSavingsGrid {
+  baseline: TenureSide;
+  rows: TenureSavingsRow[];
+}
+
 // ─── Rounding ───────────────────────────────────────────────────
 
 function r2(n: number): number {
@@ -732,6 +748,54 @@ export function compareTenures(
   }
 
   return { tenureA: sideA, tenureB: sideB, emiDifference, interestSaved, monthsSaved, recommendation };
+}
+
+/**
+ * Compute a savings grid showing interest saved for multiple "finish early" offsets.
+ * For a loan with tenure N years, shows what happens at N-3, N-5, N-7, N-10.
+ * Skips offsets that would make the tenure <= 0.
+ */
+export function computeTenureSavingsGrid(
+  loan: LoanInput,
+  offsets: number[] = [3, 5, 7, 10]
+): TenureSavingsGrid {
+  function buildSide(tenure: number): TenureSide {
+    const emi = calculateEMI(loan.principalAmount, loan.interestRateAnnual, tenure, loan.interestType);
+    const tempLoan: LoanInput = { ...loan, tenureMonths: tenure };
+    const schedule = generateAmortizationSchedule(tempLoan);
+    const totalInterest = schedule.reduce((s, row) => s + row.interestComponent, 0);
+    const totalPayable = loan.principalAmount + totalInterest;
+    const closeDate = schedule.length > 0 ? schedule[schedule.length - 1].paymentDate : loan.startDate;
+    return {
+      tenureMonths: tenure,
+      emi: r2(emi),
+      totalInterest: r2(totalInterest),
+      totalPayable: r2(totalPayable),
+      closeDate,
+    };
+  }
+
+  const baseline = buildSide(loan.tenureMonths);
+  const rows: TenureSavingsRow[] = [];
+
+  for (const offsetYears of offsets) {
+    const reducedMonths = loan.tenureMonths - offsetYears * 12;
+    if (reducedMonths <= 0) continue; // skip impossible reductions
+
+    const side = buildSide(reducedMonths);
+    rows.push({
+      offsetYears,
+      tenureMonths: reducedMonths,
+      emi: side.emi,
+      totalInterest: side.totalInterest,
+      totalPayable: side.totalPayable,
+      closeDate: side.closeDate,
+      interestSaved: r2(baseline.totalInterest - side.totalInterest),
+      emiIncrease: r2(side.emi - baseline.emi),
+    });
+  }
+
+  return { baseline, rows };
 }
 
 /**
