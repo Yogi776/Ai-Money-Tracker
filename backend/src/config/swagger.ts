@@ -158,7 +158,7 @@ const options: swaggerJsdoc.Options = {
             id: { type: 'string', format: 'uuid' },
             loanName: { type: 'string' },
             lenderName: { type: 'string', nullable: true },
-            loanType: { type: 'string', enum: ['personal', 'home', 'auto', 'education', 'credit_card', 'other'] },
+            loanType: { type: 'string', enum: ['personal', 'home', 'home_topup', 'lap', 'auto', 'two_wheeler', 'education', 'business', 'msme', 'gold', 'credit_card', 'consumer', 'medical', 'other'] },
             principalAmount: { type: 'number' },
             interestRateAnnual: { type: 'number', description: 'APR %' },
             interestType: { type: 'string', enum: ['reducing_balance', 'simple_interest'] },
