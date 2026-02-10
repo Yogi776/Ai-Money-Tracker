@@ -12,22 +12,18 @@ import {
   MessageConstraints,
   LanguagePreference,
   ToneSetting,
-  TaskRequestPayload,
   TaskResponsePayload,
   ClarificationPayload,
   CritiquePayload,
   CompliancePayload,
-  RevisionPayload,
   FinalOutputPayload,
   GeneratedQuestion,
   createMessageEnvelope,
   createTaskRequest,
   createCritiqueRequest,
   createComplianceRequest,
-  generateMessageId,
 } from './message-envelope.schema.js';
-import { messageBus, ROUTING_POLICY, RoutingDecision } from './message-bus.js';
-import { ADMIN_ORCHESTRATOR_PROMPT } from './agent-prompts.js';
+import { messageBus } from './message-bus.js';
 
 // =============================================================================
 // TYPES
@@ -283,7 +279,7 @@ export class AdminOrchestrator {
       // Process the response through quality and compliance checks
       return this.processAndFinalize(domainResponse, updatedContext, constraints);
     } catch (error) {
-      logger.error('Error processing user input:', error);
+      logger.error({ err: error }, 'Error processing user input');
       return this.createErrorResponse(updatedContext, constraints);
     }
   }
@@ -390,7 +386,7 @@ export class AdminOrchestrator {
       const response = await messageBus.sendAndWait(taskRequest, 30000);
       return this.processAndFinalize(response, context, constraints);
     } catch (error) {
-      logger.error('Error continuing after clarification:', error);
+      logger.error({ err: error }, 'Error continuing after clarification');
       return this.createErrorResponse(context, constraints);
     }
   }
@@ -444,7 +440,7 @@ export class AdminOrchestrator {
   private localizeQuestion(
     question: GeneratedQuestion,
     language: LanguagePreference,
-    fallback?: LanguagePreference
+    _fallback?: LanguagePreference
   ): GeneratedQuestion {
     // Generate localized versions if not present
     if (!question.localizedVersions) {
@@ -592,7 +588,7 @@ export class AdminOrchestrator {
 
   private prepareDraftResponse(
     payload: TaskResponsePayload,
-    context: MessageContext,
+    _context: MessageContext,
     constraints: MessageConstraints
   ): string {
     // Build user-friendly response from task results
@@ -649,7 +645,7 @@ export class AdminOrchestrator {
   }
 
   private createErrorResponse(
-    context: MessageContext,
+    _context: MessageContext,
     constraints: MessageConstraints
   ): FinalOutputPayload {
     const errorMessage = constraints.language === 'Hinglish' || constraints.language === 'Hindi'
@@ -683,12 +679,12 @@ export class AdminOrchestrator {
     ));
   }
 
-  private handleQualityCritique(message: MessageEnvelope): Promise<MessageEnvelope | null> {
+  private handleQualityCritique(_message: MessageEnvelope): Promise<MessageEnvelope | null> {
     // Handle quality gate critique
     return Promise.resolve(null);
   }
 
-  private handleComplianceResult(message: MessageEnvelope): Promise<MessageEnvelope | null> {
+  private handleComplianceResult(_message: MessageEnvelope): Promise<MessageEnvelope | null> {
     // Handle compliance check result
     return Promise.resolve(null);
   }

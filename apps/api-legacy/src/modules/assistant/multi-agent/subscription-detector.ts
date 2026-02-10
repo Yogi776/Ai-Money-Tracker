@@ -10,9 +10,7 @@ import {
   MessageContext,
   TaskRequestPayload,
   TaskResponsePayload,
-  ClarificationPayload,
   GeneratedQuestion,
-  ClarificationNeed,
   createMessageEnvelope,
   createClarificationRequest,
 } from './message-envelope.schema.js';
@@ -106,8 +104,6 @@ const CATEGORY_MAPPINGS: Record<string, string[]> = {
 // =============================================================================
 
 export class SubscriptionDetectorAgent {
-  private pendingTasks: Map<string, MessageContext> = new Map();
-
   constructor() {
     messageBus.subscribe('subscription_detector', this.handleMessage.bind(this));
   }
@@ -177,7 +173,7 @@ export class SubscriptionDetectorAgent {
         message.constraints
       );
     } catch (error) {
-      logger.error('Error in subscription detection:', error);
+      logger.error({ err: error }, 'Error in subscription detection');
       
       // Return error response
       return createMessageEnvelope(
@@ -240,7 +236,7 @@ export class SubscriptionDetectorAgent {
   // SUBSCRIPTION DETECTION
   // ---------------------------------------------------------------------------
 
-  private analyzeSubscriptions(transactions: Transaction[], months: number): SubscriptionAnalysis {
+  private analyzeSubscriptions(transactions: Transaction[], _months: number): SubscriptionAnalysis {
     // Filter to debit transactions only
     const debits = transactions.filter(t => t.type === 'debit' || t.amount < 0);
 
@@ -415,7 +411,7 @@ export class SubscriptionDetectorAgent {
 
   private identifySavingsOpportunities(
     subscriptions: DetectedSubscription[],
-    allTransactions: Transaction[]
+    _allTransactions: Transaction[]
   ): SavingsOpportunity[] {
     const opportunities: SavingsOpportunity[] = [];
 
@@ -531,7 +527,7 @@ export class SubscriptionDetectorAgent {
 
   private generateUserQuestions(
     analysis: SubscriptionAnalysis,
-    language: string
+    _language: string
   ): GeneratedQuestion[] {
     const questions: GeneratedQuestion[] = [];
 

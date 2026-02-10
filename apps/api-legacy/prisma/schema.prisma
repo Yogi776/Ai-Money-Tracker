@@ -48,6 +48,16 @@ model User {
   onboarding          OnboardingProgress?
   loans               Loan[]
 
+  // v2.0 security additions
+  refreshTokens       RefreshToken[]
+  deviceSessions      DeviceSession[]
+  auditLogs           AuditLog[]
+
+  // MFA-ready fields
+  mfaEnabled          Boolean  @default(false) @map("mfa_enabled")
+  mfaSecret           String?  @map("mfa_secret")
+  mfaBackupCodes      String[] @default([]) @map("mfa_backup_codes")
+
   @@map("users")
 }
 
@@ -782,4 +792,85 @@ model LoanPayment {
 
   @@index([loanId, paymentDate])
   @@map("loan_payments")
+}
+
+// ============================================================================
+// v2.0 - REFRESH TOKENS (Token Rotation)
+// ============================================================================
+
+model RefreshToken {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  tokenHash   String    @unique @map("token_hash") // SHA-256 hash of the opaque token
+  deviceId    String?   @map("device_id")
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz()
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz()
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+// ============================================================================
+// v2.0 - DEVICE SESSIONS
+// ============================================================================
+
+model DeviceSession {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  deviceId      String    @map("device_id")
+  deviceName    String?   @map("device_name") // e.g., "Chrome on macOS"
+  ipAddress     String?   @map("ip_address")
+  userAgent     String?   @map("user_agent")
+  lastActiveAt  DateTime  @default(now()) @map("last_active_at") @db.Timestamptz()
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+  @@index([userId, lastActiveAt(sort: Desc)])
+  @@map("device_sessions")
+}
+
+// ============================================================================
+// v2.0 - AUDIT LOG (Append-only)
+// ============================================================================
+
+model AuditLog {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String?  @map("user_id") @db.Uuid
+  action    String   // e.g., "user.login", "transaction.delete", "budget.update"
+  resource  String   // e.g., "Transaction:uuid"
+  metadata  Json?    // { ip, userAgent, changes: { field: { old, new } } }
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}
+
+// ============================================================================
+// v2.0 - OUTBOX EVENTS (Transactional Outbox Pattern)
+// ============================================================================
+
+model OutboxEvent {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  aggregateId   String    @map("aggregate_id")
+  aggregateType String    @map("aggregate_type") // e.g., "Transaction", "Budget"
+  eventType     String    @map("event_type")     // e.g., "transaction.created"
+  payload       Json
+  processedAt   DateTime? @map("processed_at") @db.Timestamptz()
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([processedAt, createdAt])
+  @@index([eventType])
+  @@map("outbox_events")
 }

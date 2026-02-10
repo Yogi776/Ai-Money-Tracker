@@ -1,5 +1,5 @@
 import { Job } from 'bullmq';
-import { prisma } from '@money-tracker/db';
+import { prisma, Prisma } from '@money-tracker/db';
 import { createLogger } from '@money-tracker/logger';
 
 const logger = createLogger({ service: 'workers' });
@@ -27,7 +27,7 @@ export async function processNotificationJob(job: Job<NotificationJobData>) {
       type,
       title,
       body,
-      data: data ?? undefined,
+      data: data as Prisma.InputJsonValue ?? undefined,
     },
   });
 

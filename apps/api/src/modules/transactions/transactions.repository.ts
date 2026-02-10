@@ -150,7 +150,7 @@ export class TransactionsRepository {
     if (data.type !== undefined) updateData.type = data.type;
     if (data.amount !== undefined) updateData.amount = data.amount;
     if (data.currency !== undefined) updateData.currency = data.currency;
-    if (data.categoryId !== undefined) updateData.categoryId = data.categoryId;
+    if (data.categoryId !== undefined) updateData.category = { connect: { id: data.categoryId } };
     if (data.merchant !== undefined) updateData.merchant = data.merchant;
     if (data.occurredAt !== undefined) updateData.occurredAt = new Date(data.occurredAt);
     if (data.notes !== undefined) updateData.notes = data.notes;

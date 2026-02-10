@@ -125,7 +125,7 @@ export class AuthService {
     return jwt.sign(
       { sub: userId, email, type: 'access' },
       this.jwtSecret,
-      { expiresIn: process.env.JWT_ACCESS_EXPIRES_IN ?? '15m' },
+      { expiresIn: process.env.JWT_ACCESS_EXPIRES_IN ?? '15m' } as jwt.SignOptions,
     );
   }
 
@@ -133,7 +133,7 @@ export class AuthService {
     return jwt.sign(
       { sub: userId, type: 'refresh' },
       this.jwtRefreshSecret,
-      { expiresIn: process.env.JWT_REFRESH_EXPIRES_IN ?? '30d' },
+      { expiresIn: process.env.JWT_REFRESH_EXPIRES_IN ?? '30d' } as jwt.SignOptions,
     );
   }
 }

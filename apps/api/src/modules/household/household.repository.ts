@@ -75,9 +75,6 @@ export class HouseholdRepository {
   async findInviteByToken(token: string) {
     return prisma.householdInvite.findUnique({
       where: { token },
-      include: {
-        household: true,
-      },
     });
   }
 

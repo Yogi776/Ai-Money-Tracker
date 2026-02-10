@@ -44,7 +44,7 @@ export class AssistantRepository {
       data: {
         conversationId,
         role,
-        content: content as Prisma.JsonValue,
+        content: content as Prisma.InputJsonValue,
       },
     });
   }

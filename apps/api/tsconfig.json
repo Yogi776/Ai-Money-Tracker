@@ -5,6 +5,7 @@
     "rootDir": "./src",
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
+    "isolatedModules": false,
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "baseUrl": "./src",

@@ -3,7 +3,6 @@
  * Ensures all user-facing content complies with financial regulations and safety guidelines
  */
 
-import { logger } from '../../../utils/logger.js';
 import {
   MessageEnvelope,
   CompliancePayload,

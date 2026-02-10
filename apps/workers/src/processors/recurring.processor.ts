@@ -1,7 +1,6 @@
 import { Job } from 'bullmq';
 import { prisma } from '@money-tracker/db';
 import { createLogger } from '@money-tracker/logger';
-import { Redis } from 'ioredis';
 
 const logger = createLogger({ service: 'workers' });
 
@@ -17,7 +16,6 @@ export interface RecurringJobData {
  */
 export async function processRecurringJob(job: Job<RecurringJobData>) {
   const { ruleId } = job.data;
-  const jobKey = `processed:recurring:${job.id}`;
 
   logger.info({ jobId: job.id, ruleId }, 'Processing recurring job');
 

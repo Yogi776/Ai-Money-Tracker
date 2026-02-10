@@ -72,7 +72,7 @@ export class GamificationService {
       // Reset monthly count
       return this.repository.updateUserStreak(userId, {
         currentStreak: streak.previousStreak,
-        streakLostAt: null,
+        streakLostAt: undefined,
         restoredCount: streak.restoredCount + 1,
         monthlyRestoresUsed: 1,
         monthlyRestoreResetAt: now,
@@ -85,7 +85,7 @@ export class GamificationService {
 
     return this.repository.updateUserStreak(userId, {
       currentStreak: streak.previousStreak,
-      streakLostAt: null,
+      streakLostAt: undefined,
       restoredCount: streak.restoredCount + 1,
       monthlyRestoresUsed: streak.monthlyRestoresUsed + 1,
     });

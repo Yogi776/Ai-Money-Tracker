@@ -6,8 +6,10 @@
 # ============================================================================
 
 .PHONY: help install dev dev-api dev-api-legacy dev-web build test lint format \
-        docker-up docker-down docker-logs db-migrate db-push db-seed db-studio \
-        clean clean-all stop stop-ports stop-all all check-docker status
+        docker-up docker-up-all docker-build docker-down docker-logs \
+        db-migrate db-push db-seed db-studio \
+        clean clean-all stop stop-ports stop-all all check-docker status \
+        loadtest-seed loadtest-infra loadtest-run loadtest-report loadtest-teardown loadtest-full
 
 # Colors for output
 BLUE := \033[0;34m
@@ -61,7 +63,8 @@ install: ## Install all dependencies (pnpm)
 
 dev: stop-ports ## Run API (legacy) + Web in development mode
 	@echo "$(BLUE)Starting development servers...$(NC)"
-	@pnpm turbo dev --filter=@money-tracker/api-legacy --filter=@money-tracker/web
+	@cd apps/api-legacy && pnpm run dev &
+	@cd apps/web && pnpm run dev
 
 dev-api-legacy: ## Run legacy API in development mode (port 4001)
 	@echo "$(BLUE)Starting legacy API server...$(NC)"
@@ -139,7 +142,7 @@ format: ## Format code with Prettier
 check-docker: ## Check if Docker daemon is running
 	$(call check_docker)
 
-docker-up: ## Start Docker containers (PostgreSQL + Redis)
+docker-up: ## Start Docker infra (PostgreSQL + Redis)
 	$(call check_docker)
 	@echo "$(BLUE)Checking for port conflicts...$(NC)"
 	$(call kill_port,5432)
@@ -149,6 +152,30 @@ docker-up: ## Start Docker containers (PostgreSQL + Redis)
 	@echo "$(GREEN)Docker containers started$(NC)"
 	@echo "  PostgreSQL: localhost:5432"
 	@echo "  Redis: localhost:6379"
+
+docker-up-all: ## Start ALL services in Docker (infra + api + api-legacy + web + workers)
+	$(call check_docker)
+	@echo "$(BLUE)Checking for port conflicts...$(NC)"
+	$(call kill_port,3000)
+	$(call kill_port,4000)
+	$(call kill_port,4002)
+	$(call kill_port,5432)
+	$(call kill_port,6379)
+	@echo "$(BLUE)Building and starting all Docker services...$(NC)"
+	@cd infra && docker-compose up -d --build postgres redis backend api web workers
+	@echo "$(GREEN)All Docker services started$(NC)"
+	@echo "  Frontend:      http://localhost:3000"
+	@echo "  Legacy API:    http://localhost:4000"
+	@echo "  NestJS API:    http://localhost:4002 (via container)"
+	@echo "  PostgreSQL:    localhost:5432"
+	@echo "  Redis:         localhost:6379"
+	@echo "  Workers:       running (background)"
+
+docker-build: ## Build all Docker images without starting
+	$(call check_docker)
+	@echo "$(BLUE)Building all Docker images...$(NC)"
+	@cd infra && docker-compose build backend api web workers
+	@echo "$(GREEN)All Docker images built$(NC)"
 
 docker-down: ## Stop Docker containers
 	@echo "$(YELLOW)Stopping Docker containers...$(NC)"
@@ -197,17 +224,17 @@ db-studio: ## Open Prisma Studio (database GUI)
 # UTILITIES
 # ============================================================================
 
-stop-ports: ## Stop processes on dev ports (3000, 4001, 4002)
+stop-ports: ## Stop processes on dev ports (3000, 4000, 4002)
 	@echo "$(YELLOW)Freeing up ports...$(NC)"
 	$(call kill_port,3000)
-	$(call kill_port,4001)
+	$(call kill_port,4000)
 	$(call kill_port,4002)
 	@echo "$(GREEN)Ports freed$(NC)"
 
 stop: ## Stop all running processes and Docker containers
 	@echo "$(YELLOW)Stopping all services...$(NC)"
 	$(call kill_port,3000)
-	$(call kill_port,4001)
+	$(call kill_port,4000)
 	$(call kill_port,4002)
 	$(call kill_port,5432)
 	$(call kill_port,6379)
@@ -234,11 +261,96 @@ status: ## Show status of all services
 	@echo ""
 	@if docker info > /dev/null 2>&1; then echo "  Docker: $(GREEN)Running$(NC)"; else echo "  Docker: $(RED)Not running$(NC)"; fi
 	@if lsof -i :3000 > /dev/null 2>&1; then echo "  Port 3000 (Web):        $(GREEN)In use$(NC)"; else echo "  Port 3000 (Web):        $(YELLOW)Available$(NC)"; fi
-	@if lsof -i :4001 > /dev/null 2>&1; then echo "  Port 4001 (Legacy API): $(GREEN)In use$(NC)"; else echo "  Port 4001 (Legacy API): $(YELLOW)Available$(NC)"; fi
+	@if lsof -i :4000 > /dev/null 2>&1; then echo "  Port 4000 (Legacy API): $(GREEN)In use$(NC)"; else echo "  Port 4000 (Legacy API): $(YELLOW)Available$(NC)"; fi
 	@if lsof -i :4002 > /dev/null 2>&1; then echo "  Port 4002 (NestJS API): $(GREEN)In use$(NC)"; else echo "  Port 4002 (NestJS API): $(YELLOW)Available$(NC)"; fi
 	@if lsof -i :5432 > /dev/null 2>&1; then echo "  Port 5432 (Postgres):   $(GREEN)In use$(NC)"; else echo "  Port 5432 (Postgres):   $(YELLOW)Available$(NC)"; fi
 	@if lsof -i :6379 > /dev/null 2>&1; then echo "  Port 6379 (Redis):      $(GREEN)In use$(NC)"; else echo "  Port 6379 (Redis):      $(YELLOW)Available$(NC)"; fi
 	@echo ""
+
+# ============================================================================
+# LOAD TESTING
+# ============================================================================
+
+loadtest-seed: ## Seed database with 100 users x 10K transactions (1M total)
+	@echo "$(BLUE)Seeding load test data (100 users, 1M transactions)...$(NC)"
+	@echo "$(YELLOW)This will take ~2 minutes.$(NC)"
+	@DATABASE_URL="postgresql://$${POSTGRES_USER:-moneytracker}:$${POSTGRES_PASSWORD:-moneytracker_secret}@localhost:5432/$${POSTGRES_DB:-moneytracker}?schema=public" pnpm tsx scripts/seed-load-test.ts
+	@echo "$(GREEN)Load test seed complete$(NC)"
+
+loadtest-infra: ## Start tuned Docker stack for load testing (PgBouncer, Nginx, monitoring)
+	$(call check_docker)
+	@echo "$(BLUE)Checking for port conflicts...$(NC)"
+	$(call kill_port,3000)
+	$(call kill_port,3001)
+	$(call kill_port,4000)
+	$(call kill_port,4002)
+	$(call kill_port,5432)
+	$(call kill_port,6379)
+	$(call kill_port,6432)
+	$(call kill_port,8080)
+	$(call kill_port,8081)
+	$(call kill_port,9090)
+	$(call kill_port,9121)
+	$(call kill_port,9187)
+	@echo "$(BLUE)Building and starting load test infrastructure...$(NC)"
+	@cd infra && docker compose -f docker-compose.yml -f docker-compose.loadtest.yml up -d --build
+	@echo ""
+	@echo "$(GREEN)Load test infrastructure started$(NC)"
+	@echo ""
+	@echo "  $(BLUE)Services:$(NC)"
+	@echo "    Nginx LB:        http://localhost:8080"
+	@echo "    Legacy API:      http://localhost:4000"
+	@echo "    PostgreSQL:      localhost:5432"
+	@echo "    PgBouncer:       localhost:6432"
+	@echo "    Redis:           localhost:6379"
+	@echo "    API (2 replicas) behind Nginx"
+	@echo "    Workers (2 replicas)"
+	@echo ""
+	@echo "  $(BLUE)Monitoring:$(NC)"
+	@echo "    Grafana:         http://localhost:3001  (admin/loadtest)"
+	@echo "    Prometheus:      http://localhost:9090"
+	@echo "    cAdvisor:        http://localhost:8081"
+	@echo "    PG Exporter:     http://localhost:9187"
+	@echo "    Redis Exporter:  http://localhost:9121"
+
+loadtest-run: ## Execute k6 stress test (requires k6 installed)
+	@echo "$(BLUE)Running k6 stress test...$(NC)"
+	@echo "$(YELLOW)Monitor Grafana at http://localhost:3001$(NC)"
+	@echo ""
+	@k6 run k6/stress-test.js
+	@echo ""
+	@echo "$(GREEN)Stress test complete! Review results above and in Grafana.$(NC)"
+
+loadtest-report: ## Open Grafana dashboard in browser
+	@echo "$(BLUE)Opening Grafana...$(NC)"
+	@open http://localhost:3001/d/loadtest-main/money-tracker-load-test 2>/dev/null || \
+		xdg-open http://localhost:3001/d/loadtest-main/money-tracker-load-test 2>/dev/null || \
+		echo "Open http://localhost:3001 in your browser"
+
+loadtest-teardown: ## Stop and clean up all load test infrastructure
+	@echo "$(RED)Tearing down load test infrastructure...$(NC)"
+	@-cd infra && docker compose -f docker-compose.yml -f docker-compose.loadtest.yml down -v --remove-orphans 2>/dev/null || true
+	@echo "$(GREEN)Load test infrastructure removed$(NC)"
+
+loadtest-full: ## Full pipeline: build images -> start infra -> seed -> run k6
+	@echo "$(BLUE)╔══════════════════════════════════════════════════════════════╗$(NC)"
+	@echo "$(BLUE)║           FULL LOAD TEST PIPELINE                           ║$(NC)"
+	@echo "$(BLUE)╚══════════════════════════════════════════════════════════════╝$(NC)"
+	@echo ""
+	@echo "$(BLUE)[1/4] Starting load test infrastructure...$(NC)"
+	@make loadtest-infra
+	@echo ""
+	@echo "$(BLUE)[2/4] Waiting for services to be healthy (30s)...$(NC)"
+	@sleep 30
+	@echo ""
+	@echo "$(BLUE)[3/4] Seeding 1M transactions...$(NC)"
+	@make loadtest-seed
+	@echo ""
+	@echo "$(BLUE)[4/4] Running stress test...$(NC)"
+	@make loadtest-run
+	@echo ""
+	@echo "$(GREEN)Full load test pipeline complete!$(NC)"
+	@echo "  Review Grafana: http://localhost:3001"
 
 # ============================================================================
 # QUICK START

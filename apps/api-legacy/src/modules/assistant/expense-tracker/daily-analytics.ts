@@ -184,7 +184,7 @@ export async function getBudgetProgress(userId: string): Promise<DailyAnalytics[
  * Falls back to rule-based insights when OpenAI is not available.
  */
 export async function generateInsight(
-  userId: string,
+  _userId: string,
   todayData: DailyAnalytics['today'],
   comparison: DailyAnalytics['comparison']
 ): Promise<string | null> {

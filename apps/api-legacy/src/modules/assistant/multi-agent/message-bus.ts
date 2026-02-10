@@ -210,7 +210,7 @@ export class MessageBus {
 
       return response;
     } catch (error) {
-      logger.error(`Error processing message for agent ${message.recipient}:`, error);
+      logger.error({ err: error }, `Error processing message for agent ${message.recipient}`);
       throw error;
     }
   }
@@ -277,7 +277,7 @@ export class MessageBus {
   /**
    * Determine which agent should handle a query
    */
-  routeQuery(query: string, context: MessageContext): RoutingDecision {
+  routeQuery(query: string, _context: MessageContext): RoutingDecision {
     const lowerQuery = query.toLowerCase();
     let bestMatch: RoutingDecision | null = null;
     let highestScore = 0;

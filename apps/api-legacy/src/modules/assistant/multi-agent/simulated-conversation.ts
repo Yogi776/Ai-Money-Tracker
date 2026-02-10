@@ -9,9 +9,7 @@
 import {
   MessageEnvelope,
   MessageContext,
-  AgentId,
   createMessageEnvelope,
-  generateMessageId,
   generateTraceId,
 } from './message-envelope.schema.js';
 
@@ -513,6 +511,6 @@ export function printSimulatedConversation(): void {
 }
 
 // Run if executed directly
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (typeof require !== 'undefined' && require.main === module) {
   printSimulatedConversation();
 }

@@ -45,17 +45,17 @@ async function bootstrap() {
     .split(',')
     .map((o) => o.trim());
 
-  await app.register(await import('@fastify/cors'), {
-    origin: (origin, cb) => {
-      if (!origin) return cb(null, true);
-      if (allowedOrigins.includes(origin)) return cb(null, true);
+  await app.register((await import('@fastify/cors')).default, {
+    origin: (origin: string | undefined) => {
+      if (!origin) return true;
+      if (allowedOrigins.includes(origin)) return true;
       if (/^https:\/\/ai-money-tracker[a-z0-9-]*\.vercel\.app$/.test(origin)) {
-        return cb(null, true);
+        return true;
       }
       if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
-        return cb(null, true);
+        return true;
       }
-      cb(new Error('Not allowed by CORS'), false);
+      return false;
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -65,7 +65,7 @@ async function bootstrap() {
   // ---------------------------------------------------------------------------
   // Helmet (security headers)
   // ---------------------------------------------------------------------------
-  await app.register(await import('@fastify/helmet'), {
+  await app.register((await import('@fastify/helmet')).default, {
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
@@ -79,15 +79,15 @@ async function bootstrap() {
   // ---------------------------------------------------------------------------
   // Cookie parsing
   // ---------------------------------------------------------------------------
-  await app.register(await import('@fastify/cookie'));
+  await app.register((await import('@fastify/cookie')).default);
 
   // ---------------------------------------------------------------------------
   // Rate limiting
   // ---------------------------------------------------------------------------
-  await app.register(await import('@fastify/rate-limit'), {
+  await app.register((await import('@fastify/rate-limit')).default, {
     max: Number(process.env.RATE_LIMIT_MAX_REQUESTS ?? 200),
     timeWindow: Number(process.env.RATE_LIMIT_WINDOW_MS ?? 60_000),
-    keyGenerator: (req) => {
+    keyGenerator: (req: any) => {
       // Use user ID if authenticated, otherwise IP
       return (req as any).userId ?? req.ip;
     },
@@ -125,7 +125,7 @@ async function bootstrap() {
   // ---------------------------------------------------------------------------
   // Start
   // ---------------------------------------------------------------------------
-  const port = Number(process.env.API_PORT ?? 4002);
+  const port = Number(process.env.PORT ?? process.env.API_PORT ?? 4002);
   await app.listen(port, '0.0.0.0');
   logger.info({ port, env: process.env.NODE_ENV }, 'NestJS API server started');
 

@@ -3,10 +3,8 @@
  * Reviews all user-facing messages for clarity, brevity, and appropriate tone
  */
 
-import { logger } from '../../../utils/logger.js';
 import {
   MessageEnvelope,
-  MessageContext,
   CritiquePayload,
   QualityIssue,
   createMessageEnvelope,

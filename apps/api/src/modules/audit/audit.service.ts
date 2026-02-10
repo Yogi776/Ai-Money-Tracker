@@ -35,7 +35,7 @@ export class AuditService {
           userId: entry.userId,
           action: entry.action,
           resource: entry.resource,
-          metadata: entry.metadata ?? undefined,
+          metadata: (entry.metadata as any) ?? undefined,
         },
       });
     } catch (error) {
@@ -57,7 +57,7 @@ export class AuditService {
           userId: entry.userId,
           action: entry.action,
           resource: entry.resource,
-          metadata: entry.metadata ?? undefined,
+          metadata: (entry.metadata as any) ?? undefined,
         })),
       });
     } catch (error) {

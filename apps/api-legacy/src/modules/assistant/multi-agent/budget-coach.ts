@@ -11,7 +11,6 @@ import {
   TaskRequestPayload,
   TaskResponsePayload,
   GeneratedQuestion,
-  ClarificationNeed,
   createMessageEnvelope,
   createClarificationRequest,
 } from './message-envelope.schema.js';
@@ -546,7 +545,7 @@ export class BudgetCoachAgent {
   // QUESTIONS GENERATION
   // ---------------------------------------------------------------------------
 
-  private generateBudgetQuestions(budget: BudgetPlan, language: string): GeneratedQuestion[] {
+  private generateBudgetQuestions(budget: BudgetPlan, _language: string): GeneratedQuestion[] {
     const questions: GeneratedQuestion[] = [];
 
     // Ask about fixed expenses if not provided
@@ -582,7 +581,7 @@ export class BudgetCoachAgent {
     return questions.slice(0, 2);
   }
 
-  private generateSpendingQuestions(analysis: SpendingAnalysis, language: string): GeneratedQuestion[] {
+  private generateSpendingQuestions(analysis: SpendingAnalysis, _language: string): GeneratedQuestion[] {
     const questions: GeneratedQuestion[] = [];
 
     // Question about overspending
@@ -625,7 +624,7 @@ export class BudgetCoachAgent {
     return questions.slice(0, 2);
   }
 
-  private generateGeneralQuestions(language: string): GeneratedQuestion[] {
+  private generateGeneralQuestions(_language: string): GeneratedQuestion[] {
     return [
       {
         questionId: 'q_income',
